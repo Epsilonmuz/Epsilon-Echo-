@@ -31,7 +31,12 @@ struct Config {
     double aliveSnrThresh  = 8.0;   // breathing-peak power / median band power
     double aliveMinBinRel  = 0.10;
     double aliveMinEchoDb  = 15.0;  // candidate echo must stand >= 15 dB above the range-profile noise floor  // candidate echo must be within 20 dB of the strongest echo in range
-    bool   reportHeartLike = false; // heartbeat is a research option; off until validated on real phones
+    bool   reportHeartLike = true;  // "heartbeat-like rhythm" shown only when stable; research feature, not medical
+    double heartBandLoHz   = 1.6;   // listen for the systolic "knock" above breathing's overtones
+    double heartBandHiHz   = 6.0;
+    double heartMinBpm     = 43.0;
+    double heartMaxBpm     = 150.0;
+    double heartSnrThresh  = 3.0;   // harmonic-sum score vs median candidate score
     double aliveMinRmsM    = 0.00015; // breathing-band motion must be >= 0.15 mm RMS (chest moves 1–10 mm)
     double aliveMinConcentration = 0.45; // breathing energy must be concentrated in its rhythm
     double machineCvThresh = 0.02;  // period variation below this = steady machine (fan, washer)

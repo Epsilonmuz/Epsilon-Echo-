@@ -3,95 +3,234 @@ import { roomMap } from './room-map.js';
 import EchoModule from './echo.js';
 
 const $ = (id) => document.getElementById(id);
-const simMap = roomMap($('simMap'), false);
-const liveMap = roomMap($('liveMap'), true);
-function showScene() {
-  simMap.scene(+$('kind').value, +$('range').value, +$('wall').value);
-}
 const STATES = ['off', 'listening…', 'hold still', 'no breathing rhythm found', 'steady machine-like motion', 'living thing likely'];
 const QUALITY = ['calibrating', 'good', 'weak echo', 'clipping'];
 const F = { quality: 0, valid: 1, range: 2, strength: 3, state: 4, conf: 5, aliveRange: 6, bpm: 7, cv: 8, rms: 9,
-            conc: 10, held: 11, small: 12, still: 13, frames: 14, offset: 15, direct: 16, rpb: 17, bins: 18, snr: 19 };
+            conc: 10, held: 11, small: 12, still: 13, frames: 14, offset: 15, direct: 16, rpb: 17, bins: 18, snr: 19,
+            hr: 20, hrSnr: 21, hrLike: 22, hrStable: 23, fr: 24, trueHr: 25 };
+const NF = 26;
+const C = { accent: '#5ad8ff', alive: '#4ee38a', heart: '#ff7a8a', warn: '#ffb547', dim: '#8b97a6', line: '#1f2731', bg: '#0b0f14' };
 
-let M; let inPtr, outPtr, magPtr, chirpPtr;
+let M; let inPtr, outPtr, magPtr, chirpPtr, wavePtr;
+const sim = { started: false, running: false, motion: [], lastT: 0, raf: 0, bufPtr: 0 };
+
+// ---------- units ----------
+let imperial = false;
+try { imperial = localStorage.getItem('echoUnits') === 'imperial'; } catch {}
+function dist(m) {
+  if (!imperial) return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2)} m`;
+  const inches = m * 39.3701;
+  if (inches < 12) return `${inches.toFixed(inches < 10 ? 1 : 0)} in`;
+  let ft = Math.floor(inches / 12), inch = Math.round(inches - ft * 12);
+  if (inch === 12) { ft += 1; inch = 0; }
+  return inch ? `${ft} ft ${inch} in` : `${ft} ft`;
+}
+const small = (mm) => imperial ? `${(mm / 25.4).toFixed(3)} in` : `${mm.toFixed(2)} mm`;
+function gridSteps() { return imperial ? [1, 2, 3, 4, 5, 6, 7, 8, 9].map((f) => ({ m: f * 0.3048, label: `${f} ft` }))
+                                       : [0.5, 1, 1.5, 2, 2.5, 3].map((m) => ({ m, label: `${m} m` })); }
+function setUnits(imp) {
+  imperial = imp;
+  try { localStorage.setItem('echoUnits', imp ? 'imperial' : 'metric'); } catch {}
+  $('uMetric').setAttribute('aria-pressed', !imp); $('uImperial').setAttribute('aria-pressed', imp);
+  for (const id of Object.keys(sliders)) $(id).dispatchEvent(new Event('input'));
+}
 
 // ---------- engine helpers ----------
 function create(sr, narrow = false, level = 0.25) {
-  sim.started = false;   // any new engine invalidates the virtual-room session
+  sim.started = false;
   M._echo_create(sr, narrow ? 20500 : 22000, level);
+  views.sim.reset(); views.live.reset();
 }
-function process(arr) {
-  M.HEAPF32.set(arr, inPtr >> 2);
-  M._echo_process(inPtr, arr.length);
-}
-function snapshot() {
-  M._echo_get(outPtr);
-  return Array.from(M.HEAPF64.subarray(outPtr >> 3, (outPtr >> 3) + 20));
-}
-function mags() {
-  const n = M._echo_mags(magPtr, 256);
-  return M.HEAPF32.slice(magPtr >> 2, (magPtr >> 2) + n);
-}
-function chirp() {
-  const n = M._echo_chirp_length();
-  M._echo_chirp(chirpPtr);
-  return M.HEAPF32.slice(chirpPtr >> 2, (chirpPtr >> 2) + n);
-}
-const dist = (m) => m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2)} m`;
+function process(arr) { M.HEAPF32.set(arr, inPtr >> 2); M._echo_process(inPtr, arr.length); }
+function snapshot() { M._echo_get(outPtr); return Array.from(M.HEAPF64.subarray(outPtr >> 3, (outPtr >> 3) + NF)); }
+function mags() { const n = M._echo_mags(magPtr, 256); return M.HEAPF32.slice(magPtr >> 2, (magPtr >> 2) + n); }
+function wave(which) { const n = M._echo_wave(which, wavePtr, 2048); return M.HEAPF32.slice(wavePtr >> 2, (wavePtr >> 2) + n); }
+function chirp() { const n = M._echo_chirp_length(); M._echo_chirp(chirpPtr); return M.HEAPF32.slice(chirpPtr >> 2, (chirpPtr >> 2) + n); }
 
 // ---------- drawing ----------
 function fitCanvas(c) {
   const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.getAttribute('height') * 1;
-  if (c.width !== Math.round(w * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
   const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); return [g, w, h];
 }
+
 function drawProfile(c, m, rpb, nearest, aliveAt) {
   const [g, w, h] = fitCanvas(c);
   g.clearRect(0, 0, w, h);
-  const maxBin = Math.min(m.length - 1, Math.round(3.0 / rpb));
+  const maxR = 3.0, maxBin = Math.min(m.length - 1, Math.round(maxR / rpb));
   let peak = 1e-12; for (let b = 6; b <= maxBin; b++) peak = Math.max(peak, m[b]);
-  g.strokeStyle = '#1f2731'; g.fillStyle = '#8b97a6'; g.font = '11px sans-serif';
-  for (let k = 0.5; k <= 3; k += 0.5) { const x = k / (maxBin * rpb) * w; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.fillText(`${k} m`, x + 3, h - 5); }
-  g.fillStyle = 'rgba(255,107,107,.10)'; g.fillRect(0, 0, 0.25 / (maxBin * rpb) * w, h);
-  g.strokeStyle = '#5ad8ff'; g.lineWidth = 2; g.beginPath();
-  for (let b = 0; b <= maxBin; b++) { const x = b / maxBin * w, y = h - 14 - (h - 24) * Math.min(1, Math.sqrt(m[b] / peak)); b ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.font = '11px sans-serif';
+  for (const s of gridSteps()) { if (s.m > maxR) break; const x = s.m / maxR * w; g.strokeStyle = C.line; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.fillStyle = C.dim; g.fillText(s.label, x + 3, h - 5); }
+  g.fillStyle = 'rgba(255,107,107,.10)'; g.fillRect(0, 0, 0.25 / maxR * w, h);
+  const yOf = (b) => h - 14 - (h - 24) * Math.min(1, Math.sqrt(m[b] / peak));
+  const grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, 'rgba(90,216,255,.35)'); grad.addColorStop(1, 'rgba(90,216,255,0)');
+  g.beginPath(); g.moveTo(0, h);
+  for (let b = 0; b <= maxBin; b++) g.lineTo(b * rpb / maxR * w, yOf(b));
+  g.lineTo(maxBin * rpb / maxR * w, h); g.closePath(); g.fillStyle = grad; g.fill();
+  g.strokeStyle = C.accent; g.lineWidth = 2; g.beginPath();
+  for (let b = 0; b <= maxBin; b++) { const x = b * rpb / maxR * w, y = yOf(b); b ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.stroke();
-  if (nearest > 0) { const x = nearest / (maxBin * rpb) * w; g.fillStyle = '#ffb547'; g.fillRect(x - 1.5, 0, 3, h); }
-  if (aliveAt > 0) { const x = aliveAt / (maxBin * rpb) * w; g.fillStyle = '#4ee38a'; g.beginPath(); g.arc(x, 14, 7, 0, 7); g.fill(); }
-}
-function drawTrace(c, data, label) {
-  const [g, w, h] = fitCanvas(c);
-  g.clearRect(0, 0, w, h);
-  if (data.length < 2) return;
-  let lo = Infinity, hi = -Infinity; for (const v of data) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  if (hi - lo < 0.2) { const mid = (hi + lo) / 2; lo = mid - 0.1; hi = mid + 0.1; }
-  g.strokeStyle = '#4ee38a'; g.lineWidth = 2; g.beginPath();
-  data.forEach((v, i) => { const x = i / (data.length - 1) * w, y = h - 8 - (h - 16) * (v - lo) / (hi - lo); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  g.stroke(); g.fillStyle = '#8b97a6'; g.font = '11px sans-serif'; g.fillText(label + ` (range ${(hi - lo).toFixed(1)} mm)`, 8, 14);
-}
-function renderStatus(prefix, s) {
-  $(prefix + 'Nearest').textContent = s[F.valid] ? dist(s[F.range]) : (s[F.quality] === 1 ? 'clear?' : '—');
-  const st = $(prefix + 'State');
-  const state = s[F.state];
-  let txt = STATES[state] || '—';
-  if (state === 5) txt = (s[F.small] ? 'small animal / child likely' : 'person likely') + (s[F.held] ? ' (recent)' : '');
-  st.textContent = txt;
-  st.className = 'state' + (state === 5 ? ' alive' : state === 4 ? ' machine' : '');
-  $(prefix + 'Detail').textContent = state === 5 || state === 4
-    ? `${dist(s[F.aliveRange])} · ~${s[F.bpm].toFixed(0)}/min · confidence ${(s[F.conf] * 100).toFixed(0)}%` : '';
-  const stats = [
-    ['signal', QUALITY[s[F.quality]]], ['frames', s[F.frames]], ['direct-path peak', s[F.direct].toFixed(0) + '×'],
-    ['echo strength', s[F.valid] ? s[F.strength].toFixed(1) + ' dB' : '—'], ['rhythm variability', s[F.cv].toFixed(3)],
-    ['rhythm concentration', s[F.conc].toFixed(2)], ['breathing-band motion', s[F.rms].toFixed(2) + ' mm'],
-    ['phone still', s[F.still] ? 'yes' : 'no'],
-  ];
-  $(prefix + 'Stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  if (nearest > 0) { const x = nearest / maxR * w; g.fillStyle = C.warn; g.fillRect(x - 1.5, 0, 3, h); }
+  if (aliveAt > 0) { const x = aliveAt / maxR * w; g.fillStyle = C.alive; g.beginPath(); g.arc(x, 14, 7, 0, 7); g.fill(); }
 }
 
+function trace(g, data, x0, y0, w, h, color, dashed) {
+  let lo = Infinity, hi = -Infinity; for (const v of data) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const mid = (lo + hi) / 2, amp = Math.max(1e-12, (hi - lo) / 2);
+  g.strokeStyle = color; g.lineWidth = dashed ? 1.2 : 2; g.setLineDash(dashed ? [4, 4] : []);
+  g.beginPath();
+  data.forEach((v, i) => { const x = x0 + i / (data.length - 1) * w, y = y0 + h / 2 - (v - mid) / amp * (h / 2) * 0.9; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke(); g.setLineDash([]);
+  return amp;
+}
+function heartShape(g, x, y, s, color) {
+  g.fillStyle = color; g.beginPath();
+  g.moveTo(x, y + s * 0.9);
+  g.bezierCurveTo(x - s * 1.6, y - s * 0.2, x - s * 0.7, y - s * 1.3, x, y - s * 0.45);
+  g.bezierCurveTo(x + s * 0.7, y - s * 1.3, x + s * 1.6, y - s * 0.2, x, y + s * 0.9);
+  g.fill();
+}
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+class View {
+  constructor(prefix) { this.p = prefix; this.fall = []; this.breath = null; this.heart = null; }
+  reset() { this.fall = []; this.breath = null; this.heart = null; }
+
+  update(s, m, trueMotion) {
+    const p = this.p, state = s[F.state];
+    $(p + 'Nearest').textContent = s[F.valid] ? dist(s[F.range]) : (s[F.quality] === 1 ? 'nothing clear' : '—');
+    const st = $(p + 'State');
+    let txt = STATES[state] || '—';
+    if (state === 5) txt = (s[F.small] ? 'small animal / child likely' : 'person likely') + (s[F.held] ? ' (recent)' : '');
+    st.textContent = txt;
+    st.className = 'state' + (state === 5 ? ' alive' : state === 4 ? ' machine' : '');
+    $(p + 'Detail').textContent = state === 5 || state === 4 ? `${dist(s[F.aliveRange])} away · confidence ${(s[F.conf] * 100).toFixed(0)}%` : '';
+    $(p + 'BreathV').textContent = state === 5 ? s[F.bpm].toFixed(0) : '—';
+    const hrShown = state === 5 && s[F.hrLike];
+    $(p + 'HeartV').textContent = hrShown ? s[F.hr].toFixed(0) : '—';
+    $(p + 'HeartL').textContent = hrShown
+      ? `heartbeat-like rhythm / min${p === 'sim' ? ` · true ${s[F.trueHr].toFixed(0)}` : ''} · research, not medical`
+      : (state === 5 ? 'heartbeat: listening (needs stable readings)…' : 'heartbeat-like rhythm / min');
+    const stats = [
+      ['signal', QUALITY[s[F.quality]]], ['frames', s[F.frames]], ['direct-path peak', s[F.direct].toFixed(0) + '×'],
+      ['echo strength', s[F.valid] ? s[F.strength].toFixed(1) + ' dB' : '—'], ['breath variability', s[F.cv].toFixed(3)],
+      ['rhythm concentration', s[F.conc].toFixed(2)], ['breathing motion', small(s[F.rms])],
+      ['heartbeat score', s[F.hrSnr].toFixed(1) + (s[F.hrStable] ? ' · stable' : '')], ['phone still', s[F.still] ? 'yes' : 'no'],
+    ];
+    $(p + 'Stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+
+    if (state === 5 || state === 4) { this.breath = wave(0); this.heart = wave(1); }
+    else if (state === 2 || state === 3) { this.breath = null; this.heart = null; }
+
+    const rpb = s[F.rpb], maxBin = Math.min(m.length - 1, Math.round(3 / rpb));
+    let peak = 1e-12; for (let b = 6; b <= maxBin; b++) peak = Math.max(peak, m[b]);
+    const row = new Float32Array(maxBin + 1);
+    for (let b = 0; b <= maxBin; b++) row[b] = Math.max(0, 1 + Math.log10(m[b] / peak + 1e-9) / 2.5);   // 50 dB range
+    this.fall.push(row); if (this.fall.length > 260) this.fall.shift();
+
+    this.drawScope(s, m);
+    this.drawVitals(s, trueMotion);
+    this.drawFall(s);
+    drawProfile($(p + 'Profile'), m, rpb, s[F.valid] ? s[F.range] : 0, state === 5 ? s[F.aliveRange] : 0);
+  }
+
+  drawScope(s, m) {
+    const [g, w, h] = fitCanvas($(this.p + 'Scope'));
+    const maxR = 3.0, ox = w / 2, oy = h - 18, R = Math.min(h - 34, w / 2 - 10);
+    const half = 38 * Math.PI / 180, rpb = s[F.rpb], now = performance.now() / 1000;
+    const arc = (r, a) => { g.beginPath(); g.arc(ox, oy, r, -Math.PI / 2 - a, -Math.PI / 2 + a); };
+    g.clearRect(0, 0, w, h);
+    const bgGrad = g.createRadialGradient(ox, oy, 0, ox, oy, R);
+    bgGrad.addColorStop(0, 'rgba(90,216,255,.06)'); bgGrad.addColorStop(1, 'rgba(90,216,255,0)');
+    g.fillStyle = bgGrad; g.beginPath(); g.moveTo(ox, oy); g.arc(ox, oy, R, -Math.PI / 2 - half, -Math.PI / 2 + half); g.closePath(); g.fill();
+    const maxBin = Math.min(m.length - 1, Math.round(maxR / rpb));
+    let peak = 1e-12; for (let b = 6; b <= maxBin; b++) peak = Math.max(peak, m[b]);
+    for (let b = 6; b <= maxBin; b++) {
+      const v = Math.min(1, Math.sqrt(m[b] / peak)); if (v < 0.06) continue;
+      g.strokeStyle = `rgba(90,216,255,${(0.08 + 0.85 * v * v).toFixed(3)})`; g.lineWidth = Math.max(1.2, rpb / maxR * R + 0.5);
+      arc(b * rpb / maxR * R, half); g.stroke();
+    }
+    g.strokeStyle = C.line; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox - R * Math.sin(half), oy - R * Math.cos(half)); g.moveTo(ox, oy); g.lineTo(ox + R * Math.sin(half), oy - R * Math.cos(half)); g.stroke();
+    g.font = '11px sans-serif'; g.fillStyle = C.dim;
+    for (const st of gridSteps()) { if (st.m > maxR) break; const r = st.m / maxR * R; arc(r, half); g.stroke(); g.fillText(st.label, ox + r * Math.sin(half) + 4, oy - r * Math.cos(half)); }
+    if (s[F.quality] === 1) {   // ping wavefront (shown ~200× slower than sound)
+      const ph = (now % 1.2) / 1.2;
+      g.strokeStyle = `rgba(233,238,244,${(0.5 * (1 - ph)).toFixed(3)})`; g.lineWidth = 2; arc(ph * R, half); g.stroke();
+    }
+    if (s[F.valid]) {
+      const r = s[F.range] / maxR * R;
+      g.strokeStyle = C.warn; g.lineWidth = 4; arc(r, half * 0.55); g.stroke();
+      g.fillStyle = C.warn; g.font = '600 13px sans-serif'; g.fillText(dist(s[F.range]), ox + 8, oy - r - 8);
+    }
+    if (s[F.state] === 5) {
+      const r = s[F.aliveRange] / maxR * R, x = ox, y = oy - r;
+      const breathe = 0.5 + 0.5 * Math.sin(2 * Math.PI * (s[F.bpm] / 60) * now);
+      const rad = 30 + 16 * breathe, glow = g.createRadialGradient(x, y, 0, x, y, rad);
+      glow.addColorStop(0, 'rgba(78,227,138,.75)'); glow.addColorStop(1, 'rgba(78,227,138,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
+      if (s[F.hrLike]) heartShape(g, x, y - 2, 9 + 5 * Math.exp(-Math.pow(((now * s[F.hr] / 60) % 1) / 0.12, 2)), C.heart);
+      else { g.fillStyle = C.alive; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+      g.fillStyle = C.alive; g.font = '600 13px sans-serif'; g.textAlign = 'center';
+      g.fillText(s[F.small] ? 'small animal / child' : 'person', x, y + 36); g.textAlign = 'start';
+    }
+    g.fillStyle = '#e9eef4'; roundRect(g, ox - 9, oy - 2, 18, 16, 3); g.fill();
+    g.fillStyle = C.accent; g.fillRect(ox - 5, oy - 2, 10, 2);
+    if (s[F.quality] !== 1) { g.fillStyle = C.dim; g.font = '13px sans-serif'; g.textAlign = 'center'; g.fillText(QUALITY[s[F.quality]] + '…', ox, 20); g.textAlign = 'start'; }
+  }
+
+  drawVitals(s, trueMotion) {
+    const [g, w, h] = fitCanvas($(this.p + 'Vitals'));
+    g.clearRect(0, 0, w, h);
+    const half = h / 2, fr = s[F.fr] || 23.4;
+    const lane = (y0, color, data, label, fmt, truth) => {
+      g.fillStyle = C.bg; g.fillRect(0, y0, w, half - 6);
+      g.fillStyle = C.dim; g.font = '11px sans-serif'; g.fillText(label, 8, y0 + 14);
+      if (truth && truth.length > 2) trace(g, truth, 0, y0 + 18, w, half - 30, 'rgba(139,151,166,.6)', true);
+      if (!data || data.length < 4) { g.fillStyle = C.dim; g.fillText('waiting for a breathing rhythm…', 8, y0 + half / 2 + 4); return; }
+      const amp = trace(g, data, 0, y0 + 18, w, half - 30, color, false);
+      g.fillStyle = color; g.textAlign = 'right'; g.fillText(`±${fmt(amp)}`, w - 8, y0 + 14); g.textAlign = 'start';
+    };
+    const truthWin = trueMotion ? trueMotion.slice(-Math.round(20 * fr)) : null;
+    lane(0, C.alive, this.breath, `Breathing, recovered from echo phase${truthWin ? ' (grey = true motion)' : ''}`, (a) => small(a * 1000), truthWin);
+    lane(half, C.heart, this.heart, 'Heartbeat "knock" band, 1.6–6 Hz (research)', (a) => imperial ? `${(a * 39370).toFixed(4)} in` : `${(a * 1e6).toFixed(0)} µm`, null);
+    if (this.heart && s[F.hrLike]) {
+      const n = this.heart.length, period = fr * 60 / s[F.hr];
+      g.strokeStyle = 'rgba(255,122,138,.35)';
+      for (let t = n - 1; t > 0; t -= period) { const x = t / (n - 1) * w; g.beginPath(); g.moveTo(x, half + 20); g.lineTo(x, h - 8); g.stroke(); }
+    }
+  }
+
+  drawFall(s) {
+    const c = $(this.p + 'Fall'), [g, w, h] = fitCanvas(c);
+    const rows = this.fall; if (!rows.length) return;
+    const r = window.devicePixelRatio || 1, W = c.width, H = c.height;
+    const img = g.createImageData(W, H), n = rows[0].length, rpb = s[F.rpb], maxR = 3;
+    const binOfX = new Int32Array(W);
+    for (let x = 0; x < W; x++) binOfX[x] = Math.min(n - 1, Math.floor((x / W) * maxR / rpb));
+    for (let y = 0; y < H; y++) {
+      const row = rows[rows.length - 1 - Math.floor(y / H * 260)];
+      if (!row) continue;
+      for (let x = 0; x < W; x++) {
+        const v = row[binOfX[x]] || 0, o = (y * W + x) * 4;
+        img.data[o] = 11 + 80 * v * v * v; img.data[o + 1] = 15 + 200 * v * v; img.data[o + 2] = 20 + 235 * v; img.data[o + 3] = 255;
+      }
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.putImageData(img, 0, 0); g.setTransform(r, 0, 0, r, 0, 0);
+    g.fillStyle = C.dim; g.font = '11px sans-serif';
+    for (const st of gridSteps()) { if (st.m > maxR) break; g.fillText(st.label, st.m / maxR * w + 3, 12); }
+    g.textAlign = 'right'; g.fillText('now ↑', w - 6, 24); g.fillText('20 s ago ↓', w - 6, h - 6); g.textAlign = 'start';
+  }
+}
+const views = { sim: new View('sim'), live: new View('live') };
+// Room maps (floor-plan sketch + range ring), contributed in PR #3
+const simMap = roomMap($('simMap'), false);
+const liveMap = roomMap($('liveMap'), true);
+function showScene() { simMap.scene(+$('kind').value, +$('range').value, +$('wall').value); }
+
 // ---------- virtual room ----------
-const sim = { started: false, running: false, motion: [], lastT: 0, raf: 0, buf: null, bufPtr: 0 };
-const sliders = { range: (v) => `${(+v).toFixed(2)} m`, bpm: (v) => `${v}/min`, amp: (v) => `${(+v).toFixed(1)} mm`,
-  echo: (v) => (+v).toFixed(3), wall: (v) => +v ? `${(+v).toFixed(1)} m` : 'none', noise: (v) => (+v).toFixed(4), speed: (v) => `${v}×` };
+const sliders = { range: (v) => dist(+v), bpm: (v) => `${v}/min`, amp: (v) => small(+v), hr: (v) => `${v}/min`, hamp: (v) => small(+v),
+  echo: (v) => (+v).toFixed(3), wall: (v) => +v ? dist(+v) : 'none', noise: (v) => (+v).toFixed(4), speed: (v) => `${v}×` };
 function roomArgs() {
   const k = +$('kind').value;
   return [k === 5 ? 1 : k, +$('range').value, +$('bpm').value, +$('amp').value, +$('echo').value, +$('wall').value, +$('noise').value];
@@ -101,6 +240,7 @@ function simReset() {
   create(48000);
   M._echo_set_alive(1);
   M._room_create(...roomArgs(), Math.floor(Math.random() * 1e6));
+  M._room_set_heart(+$('hr').value, +$('hamp').value);
   sim.motion = [];
 }
 function simFrame(t) {
@@ -108,48 +248,52 @@ function simFrame(t) {
   const dt = Math.min(0.1, (t - (sim.lastT || t)) / 1000); sim.lastT = t;
   const samples = Math.round(48000 * dt * +$('speed').value);
   const moving = $('moving').checked;
-  for (let done = 0; done < samples; done += 1024) {
+  for (let done = 0, i = 0; done < samples; done += 1024, i++) {
     M._room_generate(sim.bufPtr, 1024);
     M._echo_set_motion(moving ? 1.0 : 0.01, moving ? 0.2 : 0.005);
     M._echo_process(sim.bufPtr, 1024);
-    sim.motion.push(M._room_motion_mm());
+    sim.tick = (sim.tick || 0) + 1;
+    if (sim.tick % 2 === 0) sim.motion.push(M._room_motion_mm() / 1000);   // ≈ 23 Hz, metres
   }
-  if (sim.motion.length > 47 * 20) sim.motion.splice(0, sim.motion.length - 47 * 20);
-  const s = snapshot();
-  renderStatus('sim', s);
-  simMap.range(s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
-  drawProfile($('simProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
-  drawTrace($('simMotion'), sim.motion, 'last 20 s');
+  if (sim.motion.length > 24 * 25) sim.motion.splice(0, sim.motion.length - 24 * 25);
+  const snap = snapshot();
+  views.sim.update(snap, mags(), sim.motion);
+  simMap.range(snap[F.valid] && snap[F.quality] === 1 ? snap[F.range] : null);
   sim.raf = requestAnimationFrame(simFrame);
 }
 function bindRoom() {
   showScene();
   for (const id of ['range', 'wall', 'kind']) $(id).addEventListener('input', () => { showScene(); simMap.range(null); });
+  $('kind').addEventListener('change', () => { showScene(); });
   for (const id of Object.keys(sliders)) {
     const el = $(id), out = $(id + 'V');
-    const upd = () => { out.textContent = sliders[id](el.value); if (M && sim.running) M._room_update(...roomArgs()); };
+    const upd = () => {
+      out.textContent = sliders[id](el.value);
+      if (M && sim.started) { M._room_update(...roomArgs()); M._room_set_heart(+$('hr').value, +$('hamp').value); }
+    };
     el.addEventListener('input', upd); upd();
   }
   $('kind').addEventListener('change', () => {
-    const presets = { 1: [1.0, 15, 4, 0.012], 5: [0.8, 28, 2, 0.006], 2: [1.0, 15, 0, 0.012], 3: [1.0, 18, 3, 0.012], 4: [1.0, 15, 4, 0.012], 0: [1.0, 15, 0, 0.012] };
+    const presets = { 1: [1.0, 15, 4, 0.012, 0.03, 72], 5: [0.8, 28, 2, 0.006, 0.02, 110], 2: [1.0, 15, 0, 0.012, 0, 72],
+                      3: [1.0, 18, 3, 0.012, 0, 72], 4: [1.0, 15, 4, 0.012, 0, 72], 0: [1.0, 15, 0, 0.012, 0, 72] };
     const p = presets[$('kind').value];
-    [['range', p[0]], ['bpm', p[1]], ['amp', p[2]], ['echo', p[3]]].forEach(([id, v]) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); });
-    if (sim.running) simReset();
+    [['range', p[0]], ['bpm', p[1]], ['amp', p[2]], ['echo', p[3]], ['hamp', p[4]], ['hr', p[5]]].forEach(([id, v]) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); });
+    if (sim.running) { simReset(); sim.started = true; }
   });
-  $('moving').addEventListener('change', () => {});
   $('simStart').onclick = () => {
     if (sim.running) { sim.running = false; cancelAnimationFrame(sim.raf); $('simStart').textContent = 'Run'; return; }
     if (!sim.started) { simReset(); sim.started = true; }
     sim.running = true; sim.lastT = 0; $('simStart').textContent = 'Pause';
     sim.raf = requestAnimationFrame(simFrame);
   };
-  $('simReset').onclick = () => { simReset(); if (!sim.running) $('simStart').click(); };
+  $('simReset').onclick = () => { simReset(); sim.started = true; if (!sim.running) $('simStart').click(); };
 }
 
 // ---------- test suite ----------
-function runScenario(args, seconds = 30, moving = false, seed = 7) {
+function runScenario(args, seconds = 30, moving = false, seed = 7, heart = [72, 0.03]) {
   create(48000); M._echo_set_alive(1);
   M._room_create(...args, seed);
+  M._room_set_heart(heart[0], heart[1]);
   const n = Math.round(seconds * 48000 / 1024);
   let nsum = 0, ncnt = 0;
   for (let i = 0; i < n; i++) {
@@ -157,15 +301,17 @@ function runScenario(args, seconds = 30, moving = false, seed = 7) {
     const t = i * 1024 / 48000;
     M._echo_set_motion(moving && t > 5 ? 1.0 : 0.01, moving && t > 5 ? 0.2 : 0.005);
     M._echo_process(sim.bufPtr, 1024);
-    const s = snapshot();
-    if (t > 3 && s[F.valid]) { nsum += s[F.range]; ncnt++; }
+    if (t > 3 && i % 4 === 0) { const s = snapshot(); if (s[F.valid]) { nsum += s[F.range]; ncnt++; } }
   }
   return { s: snapshot(), nearest: ncnt ? nsum / ncnt : -1 };
 }
+const heartOk = (want) => (s) => s[F.state] === 5 && s[F.hrLike] && Math.abs(s[F.hr] - want) <= 5;
 const SUITE = [
   { name: 'Person 1.0 m, 15 breaths/min', args: [1, 1.0, 15, 4, 0.012, 2.2, 0.0005], expect: (s) => s[F.state] === 5 && Math.abs(s[F.bpm] - 15) < 2.5, want: 'living, ~15/min' },
   { name: 'Child/dog 0.8 m, 28/min', args: [1, 0.8, 28, 2, 0.006, 2.2, 0.0005], expect: (s) => s[F.state] === 5, want: 'living' },
   { name: 'Person 1.4 m (far), 12/min', args: [1, 1.4, 12, 4, 0.008, 2.2, 0.0005], expect: (s) => s[F.state] === 5, want: 'living' },
+  { name: 'Heartbeat 64/min', args: [1, 1.0, 14, 4, 0.012, 2.2, 0.0005], heart: [64, 0.03], secs: 40, expect: heartOk(64), want: 'heart 64 ±5' },
+  { name: 'Heartbeat 92/min', args: [1, 1.0, 18, 4, 0.012, 2.2, 0.0005], heart: [92, 0.03], secs: 40, expect: heartOk(92), want: 'heart 92 ±5' },
   { name: 'Pillow 1.0 m', args: [2, 1.0, 15, 0, 0.012, 2.2, 0.0005], expect: (s) => s[F.state] !== 5, want: 'not living' },
   { name: 'Oscillating fan 1.0 m', args: [3, 1.0, 18, 3, 0.012, 2.2, 0.0005], expect: (s) => s[F.state] !== 5, want: 'not living' },
   { name: 'Empty room', args: [0, 1.0, 15, 0, 0.012, 2.2, 0.0005], expect: (s) => s[F.state] !== 5, want: 'not living' },
@@ -177,10 +323,11 @@ async function runSuite() {
   await new Promise((r) => setTimeout(r, 30));
   let rows = '', pass = 0;
   for (const sc of SUITE) {
-    const { s, nearest } = runScenario(sc.args, 30, !!sc.moving);
+    const { s, nearest } = runScenario(sc.args, sc.secs || 30, !!sc.moving, 7, sc.heart || [72, 0.03]);
     const rangeOk = sc.args[0] === 0 ? true : Math.abs(nearest - sc.args[1]) < 0.1;
     const ok = sc.expect(s) && rangeOk; if (ok) pass++;
-    const st = s[F.state] === 5 ? `living (${s[F.bpm].toFixed(1)}/min @ ${dist(s[F.aliveRange])})` : STATES[s[F.state]];
+    let st = s[F.state] === 5 ? `living (${s[F.bpm].toFixed(1)}/min @ ${dist(s[F.aliveRange])})` : STATES[s[F.state]];
+    if (sc.heart) st += s[F.hrLike] ? ` · heart ${s[F.hr].toFixed(1)}/min` : ' · heart not reported';
     rows += `<tr><td>${sc.name}</td><td>${sc.want}</td><td>${st}</td><td>${nearest > 0 ? dist(nearest) : '—'}</td><td class="${ok ? 'pass' : 'fail'}">${ok ? 'PASS' : 'FAIL'}</td></tr>`;
     out.innerHTML = `<table><tr><th>Scenario</th><th>Expected</th><th>Engine said</th><th>Nearest</th><th></th></tr>${rows}</table>`;
     await new Promise((r) => setTimeout(r, 0));
@@ -207,12 +354,11 @@ async function runFalseAlarms() {
 }
 
 // ---------- live ----------
-const live = { ctx: null, node: null, stream: null, raf: 0, motion: [0, 0] };
+const live = { ctx: null, node: null, stream: null, raf: 0 };
 async function liveStart() {
   if (live.ctx) return liveStop();
-  try {
-    live.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000, latencyHint: 'interactive' });
-  } catch { live.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+  try { live.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000, latencyHint: 'interactive' }); }
+  catch { live.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
   const sr = live.ctx.sampleRate;
   live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
   if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { try { await DeviceMotionEvent.requestPermission(); } catch {} }
@@ -232,19 +378,16 @@ async function liveStart() {
   $('liveInfo').textContent = `Running at ${sr} Hz · mic: ${track.label || 'default'} · echo-cancel ${set.echoCancellation ? 'ON (bad)' : 'off'}`;
   $('liveStart').textContent = 'Stop'; $('liveStart').classList.add('stop');
   const loop = () => {
-    const s = snapshot();
-    renderStatus('live', s);
-    liveMap.range(performance.now() - lastAudio < 400 && s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
-    drawProfile($('liveProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
+    const snap = snapshot();
+    views.live.update(snap, mags(), null);
+    liveMap.range(performance.now() - lastAudio < 400 && snap[F.valid] && snap[F.quality] === 1 ? snap[F.range] : null);
     live.raf = requestAnimationFrame(loop);
   };
   loop();
 }
 function onMotion(e) {
   const r = e.rotationRate || {}, a = e.acceleration || {};
-  const rot = Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) * Math.PI / 180;
-  const acc = Math.hypot(a.x || 0, a.y || 0, a.z || 0) / 9.81;
-  M._echo_set_motion(rot, acc);
+  M._echo_set_motion(Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) * Math.PI / 180, Math.hypot(a.x || 0, a.y || 0, a.z || 0) / 9.81);
 }
 function liveStop() {
   liveMap.range(null);
@@ -266,7 +409,7 @@ function parseWav(buf) {
     const id = tag(o); let sz = v.getUint32(o + 4, true); o += 8;
     if (id === 'fmt ') { fmt = v.getUint16(o, true); ch = v.getUint16(o + 2, true); sr = v.getUint32(o + 4, true); bits = v.getUint16(o + 14, true); }
     else if (id === 'data') {
-      if (sz === 0 || o + sz > v.byteLength) sz = v.byteLength - o;   // unpatched header
+      if (sz === 0 || o + sz > v.byteLength) sz = v.byteLength - o;
       const frames = Math.floor(sz / (bits / 8) / ch), x = new Float32Array(frames);
       for (let i = 0; i < frames; i++) {
         const p = o + i * ch * (bits / 8);
@@ -290,17 +433,18 @@ async function replay(file) {
     if (i >= next) { next += sr; rows.push([i / sr, snapshot()]); }
   }
   $('replayInfo').textContent = `${file.name}: ${(x.length / sr).toFixed(1)} s at ${sr} Hz`;
-  const c = $('replayChart'), [g, w, h] = fitCanvas(c);
+  const [g, w, h] = fitCanvas($('replayChart'));
   g.clearRect(0, 0, w, h);
   const T = rows.length ? rows[rows.length - 1][0] : 1;
-  g.fillStyle = '#8b97a6'; g.font = '11px sans-serif'; g.fillText('nearest obstacle (m) · green = alive', 8, 14);
+  g.fillStyle = C.dim; g.font = '11px sans-serif'; g.fillText('nearest obstacle (top = 0, bottom = 3 m) · green = alive · red = heartbeat-like', 8, 14);
   rows.forEach(([t, s]) => {
     const xpx = t / T * (w - 20) + 10;
     if (s[F.state] === 5) { g.fillStyle = 'rgba(78,227,138,.25)'; g.fillRect(xpx - 3, 20, 6, h - 30); }
-    if (s[F.valid]) { g.fillStyle = '#5ad8ff'; g.beginPath(); g.arc(xpx, h - 10 - (h - 40) * Math.min(1, s[F.range] / 3), 3, 0, 7); g.fill(); }
+    if (s[F.valid]) { g.fillStyle = C.accent; g.beginPath(); g.arc(xpx, 20 + (h - 30) * Math.min(1, s[F.range] / 3), 3, 0, 7); g.fill(); }
+    if (s[F.hrLike]) { g.fillStyle = C.heart; g.beginPath(); g.arc(xpx, h - 8, 2.5, 0, 7); g.fill(); }
   });
-  $('replayTable').innerHTML = '<table><tr><th>t</th><th>Nearest</th><th>Alive scan</th><th>Rate</th><th>Var.</th><th>Conc.</th><th>Motion</th></tr>' +
-    rows.map(([t, s]) => `<tr><td>${t.toFixed(0)} s</td><td>${s[F.valid] ? dist(s[F.range]) : '—'}</td><td>${STATES[s[F.state]]}</td><td>${s[F.bpm] ? s[F.bpm].toFixed(0) + '/min' : ''}</td><td>${s[F.cv].toFixed(3)}</td><td>${s[F.conc].toFixed(2)}</td><td>${s[F.rms].toFixed(2)} mm</td></tr>`).join('') + '</table>';
+  $('replayTable').innerHTML = '<table><tr><th>t</th><th>Nearest</th><th>Alive scan</th><th>Breathing</th><th>Heartbeat-like</th><th>Var.</th><th>Conc.</th><th>Motion</th></tr>' +
+    rows.map(([t, s]) => `<tr><td>${t.toFixed(0)} s</td><td>${s[F.valid] ? dist(s[F.range]) : '—'}</td><td>${STATES[s[F.state]]}</td><td>${s[F.bpm] ? s[F.bpm].toFixed(0) + '/min' : ''}</td><td>${s[F.hrLike] ? s[F.hr].toFixed(0) + '/min' : ''}</td><td>${s[F.cv].toFixed(3)}</td><td>${s[F.conc].toFixed(2)}</td><td>${small(s[F.rms])}</td></tr>`).join('') + '</table>';
 }
 
 // ---------- boot ----------
@@ -313,10 +457,12 @@ function bindTabs() {
 }
 (async () => {
   bindTabs(); bindRoom();
+  $('uMetric').onclick = () => setUnits(false); $('uImperial').onclick = () => setUnits(true);
+  $('uMetric').setAttribute('aria-pressed', !imperial); $('uImperial').setAttribute('aria-pressed', imperial);
   $('liveGain').addEventListener('input', () => { $('liveGainV').textContent = (+$('liveGain').value).toFixed(2); live.node?.port.postMessage({ gain: +$('liveGain').value }); });
   $('liveGainV').textContent = (+$('liveGain').value).toFixed(2);
   M = await EchoModule();
-  inPtr = M._malloc(8192 * 4); outPtr = M._malloc(20 * 8); magPtr = M._malloc(256 * 4); chirpPtr = M._malloc(8192 * 4);
+  inPtr = M._malloc(8192 * 4); outPtr = M._malloc(NF * 8); magPtr = M._malloc(256 * 4); chirpPtr = M._malloc(8192 * 4); wavePtr = M._malloc(2048 * 4);
   sim.bufPtr = M._malloc(1024 * 4);
   $('loading').remove();
   $('suiteRun').onclick = runSuite;

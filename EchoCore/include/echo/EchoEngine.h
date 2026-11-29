@@ -78,6 +78,7 @@ public:
 
     const EchoSnapshot& latest() const { return snap; }
     const RangeProcessor& rangeProcessor() const { return range; }
+    const AliveDetector& aliveDetector() const { return alive; }
     const Chirp& getChirp() const { return chirp; }
     const Config& config() const { return cfg; }
 

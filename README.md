@@ -90,6 +90,7 @@ docs/BUILD_PLAN.md   The full plan, merged from the six specialist briefs in doc
   - finds a child/dog at 0.8 m
   - rejects a pillow, a rigid fan and a swaying curtain
   - asks you to hold still when the phone moves
+- ✅ Heartbeat (research): 96% of reports within ±5/min in simulation (harmonic-sum method), gated in CI
 - ✅ Replay tool verified: a recorded session gives the same results offline.
 - ⏳ **Not yet run on a real iPhone.** The thresholds come from physics and simulation, and real
   recordings will retune them.

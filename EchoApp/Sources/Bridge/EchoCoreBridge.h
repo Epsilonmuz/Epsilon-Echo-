@@ -26,6 +26,9 @@ typedef NS_ENUM(NSInteger, ECAliveState) { ECAliveOff = 0, ECAliveListening, ECA
 @property (nonatomic) int    chirpOffset;
 @property (nonatomic) float  directPathPeak;
 @property (nonatomic) double rangePerBin;
+@property (nonatomic) BOOL   heartLike;          // research: stable heartbeat-like rhythm found
+@property (nonatomic) double heartPerMinute;
+@property (nonatomic) double heartScore;
 @property (nonatomic, copy) NSData *magnitudes;  // float32 per range bin (for the echo display)
 @end
 

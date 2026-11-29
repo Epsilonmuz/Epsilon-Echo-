@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 const { default: EchoModule } = await import(pathToFileURL(process.cwd() + '/web/echo.js').href);
 const M = await EchoModule();
-const p = M._malloc(4096), o = M._malloc(160);
+const p = M._malloc(4096), o = M._malloc(256);
 const cases = [
   { name: 'person 1.0 m', kind: 1, bpm: 15, amp: 4, want: (s) => s[4] === 5 && Math.abs(s[7] - 15) < 2.5 },
   { name: 'pillow 1.0 m', kind: 2, bpm: 15, amp: 0, want: (s) => s[4] !== 5 },

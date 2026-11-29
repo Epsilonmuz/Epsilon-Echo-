@@ -33,21 +33,31 @@ EMSCRIPTEN_KEEPALIVE void echo_set_motion(double rot, double acc) { g_engine->se
 EMSCRIPTEN_KEEPALIVE void echo_set_alive(int on) { g_engine->setAliveMode(on != 0); }
 EMSCRIPTEN_KEEPALIVE void echo_recalibrate() { g_engine->recalibrate(); }
 
-// 20 doubles: quality, nearestValid, nearestRange, strengthDb, aliveState, conf, aliveRange, bpm, cv,
-// rmsMm, concentration, held, smallBody, still, frames, offset, directPeak, rangePerBin, numBins, snr
+// 26 doubles: quality, nearestValid, nearestRange, strengthDb, aliveState, conf, aliveRange, bpm, cv,
+// rmsMm, concentration, held, smallBody, still, frames, offset, directPeak, rangePerBin, numBins, snr,
+// heartBpm, heartSnr, heartLike, heartStable, frameRate, trueHeartBpm(room)
 EMSCRIPTEN_KEEPALIVE void echo_get(double* o) {
     const auto& s = g_engine->latest();
     const auto& a = s.alive;
-    const double v[20] = { double(s.quality), double(s.nearest.valid), s.nearest.rangeM, s.nearest.strength,
+    const double v[26] = { double(s.quality), double(s.nearest.valid), s.nearest.rangeM, s.nearest.strength,
         double(a.state), a.confidence, a.rangeM, a.breathPerMin, a.periodCv, a.motionRmsMm, a.concentration,
         double(a.held), double(a.smallBody), double(s.deviceStill), double(s.frames), double(s.offset),
-        double(s.directPathPeak), g_cfg.rangePerBin(), double(g_engine->rangeProcessor().bins()), a.snr };
-    for (int i = 0; i < 20; ++i) o[i] = v[i];
+        double(s.directPathPeak), g_cfg.rangePerBin(), double(g_engine->rangeProcessor().bins()), a.snr,
+        a.heartPerMin, a.heartSnr, double(a.heartLike), double(a.heartStable), g_cfg.frameRate(), g_room_params.heartBpm };
+    for (int i = 0; i < 26; ++i) o[i] = v[i];
 }
 EMSCRIPTEN_KEEPALIVE int echo_mags(float* out, int maxN) {
     const auto& m = g_engine->rangeProcessor().getMagnitudes();
     const int n = std::min<int>(maxN, int(m.size()));
     for (int i = 0; i < n; ++i) out[i] = m[i];
+    return n;
+}
+
+// Recovered waveforms from the last alive analysis (metres): which 0 = breathing, 1 = heartbeat "knock" band
+EMSCRIPTEN_KEEPALIVE int echo_wave(int which, float* out, int maxN) {
+    const auto& w = which == 0 ? g_engine->aliveDetector().breathWaveform() : g_engine->aliveDetector().heartWaveform();
+    const int n = std::min<int>(maxN, int(w.size()));
+    for (int i = 0; i < n; ++i) out[i] = w[i];
     return n;
 }
 
@@ -70,6 +80,9 @@ EMSCRIPTEN_KEEPALIVE void room_update(int kind, double rangeM, double bpm, doubl
     g_room_params = p; g_room->setParams(p);
 }
 EMSCRIPTEN_KEEPALIVE void room_generate(float* out, int n) { if (g_room) g_room->generate(out, n); }
+EMSCRIPTEN_KEEPALIVE void room_set_heart(double bpm, double ampMm) {
+    g_room_params.heartBpm = bpm; g_room_params.heartAmpMm = ampMm; if (g_room) g_room->setParams(g_room_params);
+}
 EMSCRIPTEN_KEEPALIVE double room_motion_mm() { return g_room ? g_room->currentMotionMm() : 0; }
 
 }

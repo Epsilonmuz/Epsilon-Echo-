@@ -12,3 +12,4 @@ jobs:
           cmake -S EchoCore -B EchoCore/build -DCMAKE_BUILD_TYPE=Release
           cmake --build EchoCore/build -j
           ./EchoCore/build/SimulatedRoomTest
+          ./EchoCore/build/HeartEval 0.03 0.0005 1.0 --gate

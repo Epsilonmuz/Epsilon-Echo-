@@ -54,7 +54,7 @@ struct SweepMap {
         for (off, name) in names {
             let s = (cur + off + Self.sectors) % Self.sectors
             guard now.timeIntervalSince(stamp[s]) < 10 else { continue }
-            if let r = range[s] { parts.append("\(name) \(EchoFormat.distance(r))") }
+            if let r = range[s] { parts.append("\(name) \(EchoFormat.spoken(r))") }
             else { parts.append("\(name) open") }
         }
         return parts.isEmpty ? "Sweep the phone slowly left and right to build a picture."

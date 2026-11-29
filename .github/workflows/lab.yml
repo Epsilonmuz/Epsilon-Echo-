@@ -24,7 +24,7 @@ jobs:
         run: |
           em++ -O3 -std=c++17 -IEchoCore/include web/wasm/echo_wasm.cpp -o web/echo.js \
             -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1 \
-            -sEXPORTED_FUNCTIONS=_malloc,_free,_echo_create,_echo_chirp_length,_echo_chirp,_echo_process,_echo_set_motion,_echo_set_alive,_echo_recalibrate,_echo_get,_echo_mags,_room_create,_room_update,_room_generate,_room_motion_mm \
+            -sEXPORTED_FUNCTIONS=_malloc,_free,_echo_create,_echo_chirp_length,_echo_chirp,_echo_process,_echo_set_motion,_echo_set_alive,_echo_recalibrate,_echo_get,_echo_mags,_room_create,_room_update,_room_generate,_room_motion_mm,_room_set_heart,_echo_wave \
             -sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64
           ls -la web
       - name: Smoke-test the wasm engine in Node (person / pillow / fan)

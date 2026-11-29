@@ -67,6 +67,9 @@
     s.chirpOffset = e.offset;
     s.directPathPeak = e.directPathPeak;
     s.rangePerBin = _cfg.rangePerBin();
+    s.heartLike = e.alive.heartLike;
+    s.heartPerMinute = e.alive.heartPerMin;
+    s.heartScore = e.alive.heartSnr;
     s.magnitudes = magData;
     return s;
 }

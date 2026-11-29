@@ -70,11 +70,42 @@ final class SpeechService {
     }
 }
 
+enum EchoUnits: String, CaseIterable, Identifiable {
+    case automatic, metric, imperial
+    var id: String { rawValue }
+    var label: String { switch self { case .automatic: "Automatic (region)"; case .metric: "Metric"; case .imperial: "Feet & inches" } }
+}
+
 enum EchoFormat {
+    static var useImperial: Bool {
+        switch EchoUnits(rawValue: UserDefaults.standard.string(forKey: "units") ?? "automatic") ?? .automatic {
+        case .metric: return false
+        case .imperial: return true
+        case .automatic: return Locale.current.measurementSystem == .us
+        }
+    }
+
+    /// Short, for the screen: "1.25 m", "85 cm", "3 ft 4 in", "8 in".
     static func distance(_ m: Double) -> String {
-        if Locale.current.measurementSystem == .us {
-            let ft = m * 3.281
-            return ft < 10 ? String(format: "%.1f feet", ft) : String(format: "%.0f feet", ft)
+        if useImperial {
+            let totalIn = m * 39.3701
+            if totalIn < 12 { return String(format: totalIn < 10 ? "%.1f in" : "%.0f in", totalIn) }
+            var ft = Int(totalIn / 12), inch = Int((totalIn - Double(ft) * 12).rounded())
+            if inch == 12 { ft += 1; inch = 0 }
+            return inch == 0 ? "\(ft) ft" : "\(ft) ft \(inch) in"
+        }
+        return m < 1 ? String(format: "%.0f cm", m * 100) : String(format: "%.2f m", m)
+    }
+
+    /// Spoken: "3 feet 4 inches", "1.2 metres", "85 centimetres".
+    static func spoken(_ m: Double) -> String {
+        if useImperial {
+            let totalIn = m * 39.3701
+            if totalIn < 12 { let i = Int(totalIn.rounded()); return i == 1 ? "1 inch" : "\(i) inches" }
+            var ft = Int(totalIn / 12), inch = Int((totalIn - Double(ft) * 12).rounded())
+            if inch == 12 { ft += 1; inch = 0 }
+            let f = ft == 1 ? "1 foot" : "\(ft) feet"
+            return inch == 0 ? f : (inch == 1 ? "\(f) 1 inch" : "\(f) \(inch) inches")
         }
         return m < 1 ? String(format: "%.0f centimetres", m * 100) : String(format: "%.1f metres", m)
     }

@@ -71,6 +71,10 @@ struct ContentView: View {
             Text(echo.aliveText).font(.title3.weight(.semibold))
                 .foregroundStyle(echo.aliveText.contains("likely") ? Color.green : .white)
             if !echo.aliveDetail.isEmpty { Text(echo.aliveDetail).font(.callout).foregroundStyle(.secondary) }
+            if let hr = echo.heartRate {
+                Label("Heartbeat-like rhythm ~\(hr)/min · research, not medical", systemImage: "heart.fill")
+                    .font(.callout.weight(.semibold)).foregroundStyle(Color(red: 1, green: 0.48, blue: 0.54))
+            }
             Text("Hold still, point at the spot, wait ~15 s. Works to about 1.5 m. Cannot sense through glass or doors.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -145,9 +149,11 @@ struct EchoProfileView: View {
                 let x = CGFloat(n / (Double(maxBin) * rangePerBin)) * size.width
                 ctx.fill(Path(CGRect(x: x - 1.5, y: 0, width: 3, height: size.height)), with: .color(.orange))
             }
-            for m in 1...3 {
-                let x = CGFloat(Double(m) / (Double(maxBin) * rangePerBin)) * size.width
-                ctx.draw(Text("\(m) m").font(.caption2).foregroundColor(.gray), at: .init(x: x, y: size.height - 6))
+            let ticks: [(Double, String)] = EchoFormat.useImperial
+                ? [(0.9144, "3 ft"), (1.8288, "6 ft"), (2.7432, "9 ft")] : [(1, "1 m"), (2, "2 m"), (3, "3 m")]
+            for (m, label) in ticks {
+                let x = CGFloat(m / (Double(maxBin) * rangePerBin)) * size.width
+                ctx.draw(Text(label).font(.caption2).foregroundColor(.gray), at: .init(x: x, y: size.height - 6))
             }
         }
         .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.05)))
@@ -161,6 +167,11 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Units") {
+                    Picker("Distances", selection: $echo.units) {
+                        ForEach(EchoUnits.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                }
                 Section("Feedback") {
                     Toggle("Tone cues (pitch and pulse = distance)", isOn: $echo.toneCues)
                     Toggle("Haptics", isOn: $echo.hapticsOn)

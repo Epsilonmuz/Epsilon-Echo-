@@ -19,6 +19,9 @@ struct RoomParams {
     double wallAmp    = 0.03;
     double noise      = 0.0005;
     double latency    = 417.37;  // samples, unknown to the engine
+    double heartBpm   = 72.0;    // breathing targets also carry a heartbeat
+    double heartAmpMm = 0.03;    // chest-wall heartbeat motion (0.01–0.04 mm typical)
+    double hrv        = 0.03;    // beat-to-beat variation
     unsigned seed     = 7;
 };
 
@@ -28,7 +31,7 @@ public:
         cfg = c; prm = p; chirp.prepare(c); n = 0;
         rng.seed(p.seed);
         breathPhase = 0; f = p.bpm / 60.0; nextJitter = 0;
-        cv = 0; cx = 0; lastMotionT = -1; motionCache = 0;
+        cv = 0; cx = 0; lastMotionT = -1; motionCache = 0; lastBeat = -10; nextBeat = 0.3;
     }
     void setParams(const RoomParams& p) { const bool reseed = p.seed != prm.seed; prm = p; if (reseed) rng.seed(p.seed); }
 
@@ -66,6 +69,13 @@ private:
                 if (nextJitter <= 0) { std::normal_distribution<double> j(0, prm.jitter); f = prm.bpm / 60.0 * (1 + j(rng)); nextJitter = 3.0; }
                 breathPhase += 2 * M_PI * f * dt;
                 motionCache = a * (0.5 - 0.5 * std::cos(breathPhase) + 0.15 * std::sin(2 * breathPhase));
+                if (prm.heartAmpMm > 0 && prm.heartBpm > 0) {   // systolic pulse + smaller dicrotic bump
+                    if (t >= nextBeat) { std::normal_distribution<double> j(0, prm.hrv);
+                        lastBeat = nextBeat; nextBeat += 60.0 / prm.heartBpm * (1 + j(rng)); }
+                    const double u = t - lastBeat;
+                    motionCache += prm.heartAmpMm / 1000.0 * (std::exp(-std::pow((u - 0.10) / 0.06, 2))
+                                                             + 0.35 * std::exp(-std::pow((u - 0.38) / 0.08, 2)));
+                }
                 break;
             }
             case TargetKind::Fan: motionCache = a * std::sin(2 * M_PI * prm.bpm / 60.0 * t); break;
@@ -85,6 +95,7 @@ private:
     Config cfg; RoomParams prm; Chirp chirp; long n = 0;
     std::mt19937 rng;
     double breathPhase = 0, f = 0.25, nextJitter = 0, cv = 0, cx = 0, lastMotionT = -1, motionCache = 0;
+    double lastBeat = -10, nextBeat = 0.3;
 };
 
 } // namespace echo

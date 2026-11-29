@@ -18,6 +18,8 @@ final class EchoController: ObservableObject {
     @Published var warning: String?
     @Published var cameraInfo = ""
     @Published var debugText = ""
+    @Published var heartRate: Int?          // research: heartbeat-like rhythm, never a medical reading
+    @AppStorage("units") var units = EchoUnits.automatic.rawValue
 
     // Settings (persisted)
     @AppStorage("toneCues") var toneCues = true
@@ -159,10 +161,11 @@ final class EchoController: ObservableObject {
             ? String(format: "%@ · motion consistent with breathing ~%.0f/min · confidence %.0f%%",
                      EchoFormat.distance(s.aliveRange), s.breathsPerMinute, s.aliveConfidence * 100)
             : ""
+        heartRate = (s.aliveState == .likely && s.heartLike) ? Int(s.heartPerMinute.rounded()) : nil
         if s.aliveState != lastAliveState {
             if s.aliveState == .likely && !s.aliveHeld {
                 audio.cues.playAliveChime(); haptics.aliveSignature()
-                speech.say("\(s.smallBody ? "Small animal or child" : "Person") likely, \(EchoFormat.distance(s.aliveRange)) ahead.")
+                speech.say("\(s.smallBody ? "Small animal or child" : "Person") likely, \(EchoFormat.spoken(s.aliveRange)) ahead.")
             } else if s.aliveState == .holdStill && lastAliveState != .holdStill {
                 speech.say("Hold still.")
             } else if s.aliveState == .steadyMachine {
@@ -184,7 +187,7 @@ final class EchoController: ObservableObject {
         cameraInfo = parts.joined(separator: " · ")
         // Glass: sonar hears a surface ≥0.8 m closer than LiDAR sees anything.
         if let s = sonar, let l = v.lidarAhead, l > s + 0.8, Date().timeIntervalSince(lastGlassWarning) > 8 {
-            lastGlassWarning = Date(); haptics.warning(); speech.say("Possible glass, \(EchoFormat.distance(s)).")
+            lastGlassWarning = Date(); haptics.warning(); speech.say("Possible glass, \(EchoFormat.spoken(s)).")
         }
         if v.dropOffAhead, Date().timeIntervalSince(lastDropWarning) > 6 {
             lastDropWarning = Date(); haptics.warning(); speech.say("Possible drop-off or step down ahead.", interrupt: true)
@@ -193,8 +196,9 @@ final class EchoController: ObservableObject {
 
     // MARK: Actions
     func speakStatus() {
-        var t = nearest.map { "Nearest \(EchoFormat.distance($0))." } ?? "Nothing clear in range."
+        var t = nearest.map { "Nearest \(EchoFormat.spoken($0))." } ?? "Nothing clear in range."
         if aliveMode { t += " \(aliveText)." }
+        if aliveMode, let hr = heartRate { t += " Heartbeat-like rhythm about \(hr) per minute." }
         if !cameraInfo.isEmpty { t += " \(cameraInfo)." }
         speech.say(t, interrupt: true)
     }
