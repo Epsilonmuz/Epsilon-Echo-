@@ -1,0 +1,52 @@
+# XcodeGen spec — `brew install xcodegen && xcodegen` creates Echo.xcodeproj (CI does this for you).
+name: Echo
+options:
+  bundleIdPrefix: com.epsilonsounds
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    CLANG_CXX_LANGUAGE_STANDARD: c++17
+    CLANG_CXX_LIBRARY: libc++
+    GCC_OPTIMIZATION_LEVEL: "3"          # Debug too — DSP must never run unoptimised
+    SWIFT_OPTIMIZATION_LEVEL: "-O"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Echo:
+    type: application
+    platform: iOS
+    sources:
+      - path: EchoApp/Sources
+      - path: EchoCore/include
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.epsilonsounds.echo   # never change (SideStore App ID limits)
+        PRODUCT_NAME: Echo
+        SWIFT_OBJC_BRIDGING_HEADER: EchoApp/Sources/Bridge/Echo-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(SRCROOT)/EchoCore/include
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: EchoApp/Resources/Info.plist
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: EchoApp/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Echo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSMicrophoneUsageDescription: Echo listens to the echoes of its own inaudible chirps to sense obstacles and breathing nearby. Audio stays on your iPhone.
+        NSCameraUsageDescription: Camera assist uses the camera and LiDAR to find people, steps down and glass. Images stay on your iPhone.
+        NSMotionUsageDescription: Echo uses motion to know when the phone is still and which way it points.
+        UIRequiredDeviceCapabilities: [arm64, microphone]

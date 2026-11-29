@@ -1,0 +1,9 @@
+EchoCore/build/
+build/
+*.xcodeproj/
+DerivedData/
+Payload/
+*.ipa
+.DS_Store
+xcuserdata/
+EchoApp/Resources/Info.plist
