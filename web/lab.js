@@ -97,6 +97,7 @@ function roomArgs() {
   return [k === 5 ? 1 : k, +$('range').value, +$('bpm').value, +$('amp').value, +$('echo').value, +$('wall').value, +$('noise').value];
 }
 function simReset() {
+  simMap.resetVoice();
   simMap.range(null);
   create(48000);
   M._echo_set_alive(1);
@@ -117,7 +118,8 @@ function simFrame(t) {
   if (sim.motion.length > 47 * 20) sim.motion.splice(0, sim.motion.length - 47 * 20);
   const s = snapshot();
   renderStatus('sim', s);
-  simMap.range(s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
+  simMap.range(s[F.valid] && s[F.quality] === 1 ? s[F.range] : null,
+    s[F.state] === 5 && !s[F.held] && s[F.still] ? s[F.aliveRange] : null);
   drawProfile($('simProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
   drawTrace($('simMotion'), sim.motion, 'last 20 s');
   sim.raf = requestAnimationFrame(simFrame);
@@ -138,7 +140,7 @@ function bindRoom() {
   });
   $('moving').addEventListener('change', () => {});
   $('simStart').onclick = () => {
-    if (sim.running) { sim.running = false; cancelAnimationFrame(sim.raf); $('simStart').textContent = 'Run'; return; }
+    if (sim.running) { simMap.resetVoice(); sim.running = false; cancelAnimationFrame(sim.raf); $('simStart').textContent = 'Run'; return; }
     if (!sim.started) { simReset(); sim.started = true; }
     sim.running = true; sim.lastT = 0; $('simStart').textContent = 'Pause';
     sim.raf = requestAnimationFrame(simFrame);
@@ -234,7 +236,8 @@ async function liveStart() {
   const loop = () => {
     const s = snapshot();
     renderStatus('live', s);
-    liveMap.range(performance.now() - lastAudio < 400 && s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
+    liveMap.range(performance.now() - lastAudio < 400 && s[F.valid] && s[F.quality] === 1 ? s[F.range] : null,
+    s[F.state] === 5 && !s[F.held] && s[F.still] ? s[F.aliveRange] : null);
     drawProfile($('liveProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
     live.raf = requestAnimationFrame(loop);
   };
@@ -247,6 +250,7 @@ function onMotion(e) {
   M._echo_set_motion(rot, acc);
 }
 function liveStop() {
+  liveMap.resetVoice();
   liveMap.range(null);
   cancelAnimationFrame(live.raf);
   window.removeEventListener('devicemotion', onMotion);
@@ -308,6 +312,8 @@ function bindTabs() {
   document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('nav button').forEach((x) => x.setAttribute('aria-selected', x === b));
     document.querySelectorAll('section.tab').forEach((s) => s.classList.toggle('active', s.id === 'tab-' + b.dataset.tab));
+    if (b.dataset.tab !== 'live') liveMap.stopVoice();
+    if (b.dataset.tab !== 'room') simMap.stopVoice();
     if (b.dataset.tab !== 'room' && sim.running) $('simStart').click();
   }));
 }
