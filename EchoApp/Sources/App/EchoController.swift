@@ -47,6 +47,9 @@ final class EchoController: ObservableObject {
     private var heading = 0.0
     private var sweep = SweepMap()
     private var lastAliveState: ECAliveState = .off
+    private var heldNear: Double?
+    private var frameTick = 0
+    private var heldNearT = Date.distantPast
     private var lastVision = VisionDepthService.Reading()
     private var lastGlassWarning = Date.distantPast, lastDropWarning = Date.distantPast
 
@@ -117,7 +120,8 @@ final class EchoController: ObservableObject {
         guard let core = audio.core else { return }
         let s = core.snapshot()
         rangePerBin = s.rangePerBin
-        magnitudes = s.magnitudes.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+        frameTick &+= 1
+        if frameTick % 2 == 0 { magnitudes = s.magnitudes.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) } }
 
         switch s.quality {
         case .calibrating: qualityText = "Calibrating… keep the phone still"
@@ -127,8 +131,15 @@ final class EchoController: ObservableObject {
         @unknown default:  qualityText = ""
         }
 
-        let near: Double? = (s.quality == .good && s.nearestValid) ? s.nearestRange : nil
-        nearest = near
+        // Hold the last good distance ~0.8 s and smooth it, so one missed ping doesn't flash the screen
+        // or stutter the tones/haptics.
+        if s.quality == .good && s.nearestValid {
+            let r = s.nearestRange
+            heldNear = (heldNear.map { abs(r - $0) < 0.3 } ?? false) ? 0.7 * heldNear! + 0.3 * r : r
+            heldNearT = Date()
+        } else if Date().timeIntervalSince(heldNearT) > 0.8 { heldNear = nil }
+        let near: Double? = heldNear
+        if nearest.map({ abs($0 - (near ?? -1)) > 0.01 }) ?? (near != nil) { nearest = near }
         sweep.record(heading: heading, nearest: near)
 
         // Audible + haptic distance cues. Silence is never "clear": weak echo plays a low warble instead.

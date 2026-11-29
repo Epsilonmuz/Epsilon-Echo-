@@ -82,7 +82,7 @@ export class WorldMap {
 }
 
 // ---------- radar drawing (heading-up, you in the middle) ----------
-export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, quality, maxR = 3.2 }) {
+export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, quality, maxR = 3.2, calm = false }) {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.getAttribute('height') * 1;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
@@ -99,9 +99,9 @@ export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, qu
   const beam = g.createRadialGradient(cx, cy, 0, cx, cy, R);
   beam.addColorStop(0, 'rgba(90,216,255,.28)'); beam.addColorStop(1, 'rgba(90,216,255,.02)');
   g.fillStyle = beam; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, R, -Math.PI / 2 - half, -Math.PI / 2 + half); g.closePath(); g.fill();
-  if (quality === 1) {   // ping going out (visual, slowed down)
-    const ph = (now % 1.0);
-    g.strokeStyle = `rgba(233,238,244,${(0.55 * (1 - ph)).toFixed(3)})`; g.lineWidth = 2;
+  if (quality === 1 && !calm) {   // gentle ping going out (visual, slowed down)
+    const ph = (now % 2.0) / 2.0;
+    g.strokeStyle = `rgba(233,238,244,${(0.22 * (1 - ph)).toFixed(3)})`; g.lineWidth = 1.5;
     g.beginPath(); g.arc(cx, cy, ph * R, -Math.PI / 2 - half, -Math.PI / 2 + half); g.stroke();
   }
 
@@ -126,11 +126,11 @@ export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, qu
     if (p.d > maxR + 0.2) continue;
     const [x, y] = toScreen(p.rel, p.d), fade = Math.max(0.12, 1 - p.age / map.ttl);
     if (p.kind === 'alive') {
-      const pulse = 0.5 + 0.5 * Math.sin(now * 2 * Math.PI * (alive?.bpm || 15) / 60);
+      const pulse = calm ? 0.5 : 0.5 + 0.5 * Math.sin(now * 2 * Math.PI * (alive?.bpm || 15) / 60);
       const gr = g.createRadialGradient(x, y, 0, x, y, 22 + 8 * pulse);
       gr.addColorStop(0, `rgba(78,227,138,${0.8 * fade})`); gr.addColorStop(1, 'rgba(78,227,138,0)');
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, 22 + 8 * pulse, 0, 7); g.fill();
-      if (beat) heart(g, x, y, 7 + 4 * Math.exp(-Math.pow(((now * beat / 60) % 1) / 0.12, 2)));
+      if (beat) heart(g, x, y, calm ? 8 : 7 + 3 * Math.exp(-Math.pow(((now * beat / 60) % 1) / 0.15, 2)));
       else { g.fillStyle = '#4ee38a'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
     } else {
       g.fillStyle = `rgba(255,181,71,${(0.25 + 0.75 * fade).toFixed(3)})`;
@@ -148,7 +148,7 @@ export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, qu
   // you: arrow pointing the way you face; walking adds a trail tick
   g.save(); g.translate(cx, cy);
   g.fillStyle = '#e9eef4'; g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 9); g.lineTo(0, 4); g.lineTo(-9, 9); g.closePath(); g.fill();
-  if (nav.walking) { g.strokeStyle = 'rgba(233,238,244,.6)'; g.lineWidth = 2; for (let i = 1; i <= 3; i++) { const yy = 10 + i * 7 + ((now * 20) % 7); g.beginPath(); g.moveTo(-4, yy); g.lineTo(4, yy); g.stroke(); } }
+  if (nav.walking && !calm) { g.strokeStyle = 'rgba(233,238,244,.6)'; g.lineWidth = 2; for (let i = 1; i <= 3; i++) { const yy = 10 + i * 7 + ((now * 20) % 7); g.beginPath(); g.moveTo(-4, yy); g.lineTo(4, yy); g.stroke(); } }
   // turning arc
   const t = nav.turning;
   if (t) {

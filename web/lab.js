@@ -49,6 +49,11 @@ function peaks() { const n = M._echo_peaks(peakPtr, 4); const a = M.HEAPF64.suba
 function wave(which) { const n = M._echo_wave(which, wavePtr, 2048); return M.HEAPF32.slice(wavePtr >> 2, (wavePtr >> 2) + n); }
 function chirp() { const n = M._echo_chirp_length(); M._echo_chirp(chirpPtr); return M.HEAPF32.slice(chirpPtr >> 2, (chirpPtr >> 2) + n); }
 
+// ---------- calm DOM updates (no rebuilding, no flashing) ----------
+function setText(id, text) { const el = $(id); if (el && el.textContent !== text) el.textContent = text; }
+function setClass(id, cls) { const el = $(id); if (el && el.className !== cls) el.className = cls; }
+const reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 // ---------- drawing ----------
 function fitCanvas(c) {
   const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.getAttribute('height') * 1;
@@ -100,28 +105,47 @@ class View {
     this.guide.onSay = (t) => { const el = $(prefix + 'Said'); if (el) el.textContent = t; }; }
   reset() { this.fall = []; this.breath = null; this.heart = null; this.map.clear(); }
 
+  // Hold the last good distance briefly and smooth it, so one missed ping doesn't flash the display.
+  heldNearest(s) {
+    const now = performance.now();
+    if (s[F.valid] && s[F.quality] === 1) {
+      const r = s[F.range];
+      this.near = (this.near && Math.abs(r - this.near) < 0.3) ? 0.7 * this.near + 0.3 * r : r;
+      this.nearT = now;
+    } else if (!this.nearT || now - this.nearT > 800) this.near = 0;
+    return this.near || 0;
+  }
+
   update(s, m, trueMotion) {
-    const p = this.p, state = s[F.state];
-    $(p + 'Nearest').textContent = s[F.valid] ? dist(s[F.range]) : (s[F.quality] === 1 ? 'nothing clear' : '—');
-    const st = $(p + 'State');
-    let txt = STATES[state] || '—';
-    if (state === 5) txt = (s[F.small] ? 'small animal / child likely' : 'person likely') + (s[F.held] ? ' (recent)' : '');
-    st.textContent = txt;
-    st.className = 'state' + (state === 5 ? ' alive' : state === 4 ? ' machine' : '');
-    $(p + 'Detail').textContent = state === 5 || state === 4 ? `${dist(s[F.aliveRange])} away · confidence ${(s[F.conf] * 100).toFixed(0)}%` : '';
-    $(p + 'BreathV').textContent = state === 5 ? s[F.bpm].toFixed(0) : '—';
-    const hrShown = state === 5 && s[F.hrLike];
-    $(p + 'HeartV').textContent = hrShown ? s[F.hr].toFixed(0) : '—';
-    $(p + 'HeartL').textContent = hrShown
-      ? `heartbeat-like rhythm / min${p === 'sim' ? ` · true ${s[F.trueHr].toFixed(0)}` : ''} · research, not medical`
-      : (state === 5 ? 'heartbeat: listening (needs stable readings)…' : 'heartbeat-like rhythm / min');
-    const stats = [
-      ['signal', QUALITY[s[F.quality]]], ['frames', s[F.frames]], ['direct-path peak', s[F.direct].toFixed(0) + '×'],
-      ['echo strength', s[F.valid] ? s[F.strength].toFixed(1) + ' dB' : '—'], ['breath variability', s[F.cv].toFixed(3)],
-      ['rhythm concentration', s[F.conc].toFixed(2)], ['breathing motion', small(s[F.rms])],
-      ['heartbeat score', s[F.hrSnr].toFixed(1) + (s[F.hrStable] ? ' · stable' : '')], ['phone still', s[F.still] ? 'yes' : 'no'],
-    ];
-    $(p + 'Stats').innerHTML = stats.map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+    const p = this.p, state = s[F.state], now = performance.now();
+    const near = this.heldNearest(s);
+    this.shown = near;
+    if (!this.lastText || now - this.lastText > 250) {          // text at most 4×/s
+      this.lastText = now;
+      setText(p + 'Nearest', near ? dist(near) : (s[F.quality] === 1 ? 'nothing close' : '—'));
+      let txt = STATES[state] || '—';
+      if (state === 5) txt = (s[F.small] ? 'small animal / child likely' : 'person likely') + (s[F.held] ? ' (recent)' : '');
+      setText(p + 'State', txt);
+      setClass(p + 'State', 'state' + (state === 5 ? ' alive' : state === 4 ? ' machine' : ''));
+      setText(p + 'Detail', state === 5 || state === 4 ? `${dist(s[F.aliveRange])} away · confidence ${(s[F.conf] * 100).toFixed(0)}%` : '\u00a0');
+      setText(p + 'BreathV', state === 5 ? s[F.bpm].toFixed(0) : '—');
+      const hrShown = state === 5 && s[F.hrLike];
+      setText(p + 'HeartV', hrShown ? s[F.hr].toFixed(0) : '—');
+      setText(p + 'HeartL', hrShown
+        ? `heartbeat-like rhythm / min${p === 'sim' ? ` · true ${s[F.trueHr].toFixed(0)}` : ''} · research, not medical`
+        : (state === 5 ? 'heartbeat: listening (needs stable readings)…' : 'heartbeat-like rhythm / min'));
+      const stats = [
+        ['signal', QUALITY[s[F.quality]]], ['frames', String(s[F.frames])], ['direct-path peak', s[F.direct].toFixed(0) + '×'],
+        ['echo strength', s[F.valid] ? s[F.strength].toFixed(1) + ' dB' : '—'], ['breath variability', s[F.cv].toFixed(3)],
+        ['rhythm concentration', s[F.conc].toFixed(2)], ['breathing motion', small(s[F.rms])],
+        ['heartbeat score', s[F.hrSnr].toFixed(1) + (s[F.hrStable] ? ' · stable' : '')], ['phone still', s[F.still] ? 'yes' : 'no'],
+      ];
+      const box = $(p + 'Stats');
+      if (box.childElementCount !== stats.length) {   // build once
+        box.innerHTML = stats.map(([k]) => `<div class="stat"><b></b><span>${k}</span></div>`).join('');
+      }
+      stats.forEach(([, v], i) => { const b = box.children[i].firstChild; if (b.textContent !== v) b.textContent = v; });
+    }
 
     if (state === 5 || state === 4) { this.breath = wave(0); this.heart = wave(1); }
     else if (state === 2 || state === 3) { this.breath = null; this.heart = null; }
@@ -130,12 +154,13 @@ class View {
     let peak = 1e-12; for (let b = 6; b <= maxBin; b++) peak = Math.max(peak, m[b]);
     const row = new Float32Array(maxBin + 1);
     for (let b = 0; b <= maxBin; b++) row[b] = Math.max(0, 1 + Math.log10(m[b] / peak + 1e-9) / 2.5);   // 50 dB range
-    this.fall.push(row); if (this.fall.length > 260) this.fall.shift();
+    const addRow = !this.lastRow || now - this.lastRow > 66;
+    if (addRow) { this.lastRow = now; this.fall.push(row); if (this.fall.length > 260) this.fall.shift(); }
 
     this.drawScope(s);
-    this.drawVitals(s, trueMotion);
-    this.drawFall(s);
-    drawProfile($(p + 'Profile'), m, rpb, s[F.valid] ? s[F.range] : 0, state === 5 ? s[F.aliveRange] : 0);
+    if (!this.lastVit || now - this.lastVit > 250) { this.lastVit = now; this.drawVitals(s, trueMotion); }
+    if (addRow) this.drawFall(s);
+    drawProfile($(p + 'Profile'), m, rpb, this.shown, state === 5 ? s[F.aliveRange] : 0);
   }
 
   drawScope(s) {
@@ -149,11 +174,11 @@ class View {
     }
     this.map.prune();
     drawRadar($(this.p + 'Scope'), { nav: this.nav, map: this.map, imperial, quality: s[F.quality],
-      nearest: s[F.valid] ? s[F.range] : 0, alive: state === 5 ? { bpm: s[F.bpm] } : null, beat: state === 5 && s[F.hrLike] ? s[F.hr] : 0 });
+      nearest: this.shown, alive: state === 5 ? { bpm: s[F.bpm] } : null, beat: state === 5 && s[F.hrLike] ? s[F.hr] : 0, calm: reducedMotion });
     const t = performance.now();
     if (t - this.lastGuide > 100) {
       this.lastGuide = t;
-      this.guide.update({ nav: this.nav, map: this.map, nearest: s[F.valid] ? s[F.range] : 0, quality: s[F.quality],
+      this.guide.update({ nav: this.nav, map: this.map, nearest: this.shown, quality: s[F.quality],
         aliveState: state, aliveRange: s[F.aliveRange], small: s[F.small], imperial });
     }
   }
@@ -269,7 +294,7 @@ function simFrame(t) {
   if (sim.motion.length > 24 * 25) sim.motion.splice(0, sim.motion.length - 24 * 25);
   const snap = snapshot();
   views.sim.update(snap, mags(), sim.motion);
-  simMap.range(snap[F.valid] && snap[F.quality] === 1 ? snap[F.range] : null);
+  simMap.range(views.sim.shown || null);
   sim.raf = requestAnimationFrame(simFrame);
 }
 function bindRoom() {
@@ -407,7 +432,7 @@ async function liveStart() {
   const loop = () => {
     const snap = snapshot();
     views.live.update(snap, mags(), null);
-    liveMap.range(performance.now() - lastAudio < 400 && snap[F.valid] && snap[F.quality] === 1 ? snap[F.range] : null);
+    liveMap.range(performance.now() - lastAudio < 400 && views.live.shown ? views.live.shown : null);
     live.raf = requestAnimationFrame(loop);
   };
   loop();

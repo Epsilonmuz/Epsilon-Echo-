@@ -32,6 +32,9 @@
   .btn.secondary { background:#1a222c; color:var(--text); border:1px solid var(--line); }
   .btn.stop { background:var(--bad); color:#fff; }
   .row { display:flex; gap:10px; } .row > * { flex:1; }
+  #simNearest, #liveNearest, #simState, #liveState { min-height:1.25em; }
+  #simDetail, #liveDetail { min-height:1.5em; }
+  .vital .l { min-height:2.6em; }
   .big { font-size:44px; font-weight:800; letter-spacing:-1px; font-variant-numeric: tabular-nums; }
   .state { font-size:22px; font-weight:700; } .state.alive { color:var(--alive); } .state.machine { color:var(--warn); }
   .stats { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap:8px; margin-top:10px; }
@@ -115,7 +118,7 @@
       <div>
         <div class="card" aria-live="polite">
           <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="simNearest">—</div></div>
-            <div><div class="note">Alive scan</div><div class="state" id="simState">—</div><div class="note" id="simDetail"></div></div></div>
+            <div><div class="note">Alive scan</div><div class="state" id="simState">—</div><div class="note" id="simDetail">&nbsp;</div></div></div>
           <div class="stats" id="simStats"></div>
         </div>
         <div class="scopewrap" style="margin-top:16px">
@@ -161,7 +164,7 @@
       <div>
         <div class="card" aria-live="polite">
           <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="liveNearest">—</div></div>
-            <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail"></div></div></div>
+            <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail">&nbsp;</div></div></div>
           <div class="stats" id="liveStats"></div>
         </div>
         <div class="scopewrap" style="margin-top:16px">
