@@ -110,6 +110,8 @@ int main() {
         {"pillow 1.0 m (no motion)", {wall, {1.0, 0.012, nullptr}}},
         {"oscillating fan 1.0 m (rigid 0.3 Hz)", {wall, {1.0, 0.012, [](double t) { return 0.003 * std::sin(2 * M_PI * 0.3 * t); }}}},
         {"curtain 1.0 m (random sway)", {wall, {1.0, 0.012, curtain(11)}}},
+        {"empty room (wall only)", {wall}},
+        {"person 1.4 m, 12 breaths/min", {wall, {1.4, 0.008, breathing(12, 0.004, 5)}}},
         {"person but phone moving", {wall, {1.0, 0.012, breathing(15, 0.004, 7)}}, true},
     };
 
@@ -137,6 +139,10 @@ int main() {
             check(a.state != AliveState::AliveLikely, "pillow NOT called alive");
         } else if (sc.name.rfind("oscillating", 0) == 0) {
             check(a.state != AliveState::AliveLikely, "rigid fan NOT called alive");
+        } else if (sc.name.rfind("empty", 0) == 0) {
+            check(a.state != AliveState::AliveLikely, "empty room NOT called alive");
+        } else if (sc.name.rfind("person 1.4", 0) == 0) {
+            check(a.state == AliveState::AliveLikely, "far person detected as living");
         } else if (sc.name.rfind("curtain", 0) == 0) {
             check(a.state != AliveState::AliveLikely, "curtain NOT called alive");
         } else if (sc.name.rfind("person but", 0) == 0) {

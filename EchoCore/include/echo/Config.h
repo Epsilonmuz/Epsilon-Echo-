@@ -29,7 +29,8 @@ struct Config {
     double heartLoHz       = 0.80;
     double heartHiHz       = 2.50;
     double aliveSnrThresh  = 8.0;   // breathing-peak power / median band power
-    double aliveMinBinRel  = 0.10;  // candidate echo must be within 20 dB of the strongest echo in range
+    double aliveMinBinRel  = 0.10;
+    double aliveMinEchoDb  = 15.0;  // candidate echo must stand >= 15 dB above the range-profile noise floor  // candidate echo must be within 20 dB of the strongest echo in range
     bool   reportHeartLike = false; // heartbeat is a research option; off until validated on real phones
     double aliveMinRmsM    = 0.00015; // breathing-band motion must be >= 0.15 mm RMS (chest moves 1–10 mm)
     double aliveMinConcentration = 0.45; // breathing energy must be concentrated in its rhythm

@@ -98,8 +98,8 @@ private:
         range.process(frame.data());
         const bool st = still.load();
         snap.deviceStill = st;
-        snap.nearest = range.nearestObstacle();
-        if (aliveEnabled) { alive.push(range.getProfile(), st); snap.alive = alive.latest(); }
+        snap.nearest = range.nearestObstacle();   // also refreshes range.noiseFloor()
+        if (aliveEnabled) { alive.push(range.getProfile(), st, range.noiseFloor()); snap.alive = alive.latest(); }
         else snap.alive = {};
         snap.quality = clipCount > N / 50 ? EchoQuality::Clipping
                      : (range.noiseFloor() < 1e-7f ? EchoQuality::Weak : EchoQuality::Good);

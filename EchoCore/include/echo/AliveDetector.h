@@ -67,13 +67,14 @@ public:
     void reset() {
         writePos = 0; stillFrames = 0; framesSinceAnalysis = 0;
         result = {}; result.state = AliveState::Warming;
-        lastAliveFrame = -1e9; frameCount = 0;
+        lastAliveFrame = -1e9; frameCount = 0; floorAvg = 0;
     }
 
     // Push one range profile (complex, from RangeProcessor) plus whether the phone was still this frame.
     // Returns true when a fresh analysis was run.
-    bool push(const std::vector<cfloat>& profile, bool deviceStill) {
+    bool push(const std::vector<cfloat>& profile, bool deviceStill, float noiseFloor = 0.0f) {
         ++frameCount;
+        floorAvg = floorAvg <= 0 ? noiseFloor : 0.98 * floorAvg + 0.02 * noiseFloor;
         for (int i = 0; i < nb; ++i) ring[size_t(i) * W + writePos] = profile[loBin + i];
         writePos = (writePos + 1) % W;
         if (!deviceStill) { stillFrames = 0; framesSinceAnalysis = 0; result.state = AliveState::HoldStill; return false; }
@@ -212,6 +213,8 @@ private:
         }
         for (int i = 0; i < nb; ++i) {
             if (binMag[i] < cfg.aliveMinBinRel * maxMag) continue;
+            // No real reflector here (empty space): noise phase is random and would fake a "rhythm".
+            if (floorAvg > 0 && binMag[i] < floorAvg * std::pow(10.0, cfg.aliveMinEchoDb / 20.0)) continue;
             for (int t = 0; t < L; ++t) series[t] = ring[size_t(i) * W + (writePos - L + t + W) % W];
             displacement(L);
             spectrum(L);
@@ -270,7 +273,7 @@ private:
     double fr = 0;
     int loBin = 0, hiBin = 0, nb = 0, W = 0, M = 0, minFrames = 0, hop = 1;
     int writePos = 0, stillFrames = 0, framesSinceAnalysis = 0;
-    long frameCount = 0; double lastAliveFrame = -1e9;
+    long frameCount = 0; double lastAliveFrame = -1e9, floorAvg = 0;
     std::vector<cfloat> ring, spec, tmp, series;
     std::vector<double> disp, power, scratch, binMag;
     FFT fft;
