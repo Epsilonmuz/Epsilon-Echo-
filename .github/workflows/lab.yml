@@ -27,6 +27,12 @@ jobs:
             -sEXPORTED_FUNCTIONS=_malloc,_free,_echo_create,_echo_chirp_length,_echo_chirp,_echo_process,_echo_set_motion,_echo_set_alive,_echo_recalibrate,_echo_get,_echo_mags,_room_create,_room_update,_room_generate,_room_motion_mm,_room_set_heart,_echo_wave,_echo_peaks \
             -sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64
           ls -la web
+      - name: Cache-bust (every build gets fresh file names so phones never run a stale copy)
+        run: |
+          V=${GITHUB_SHA::7}
+          sed -i "s|src=\"lab.js\"|src=\"lab.js?v=$V\"|; s|<span id=\"build\">dev</span>|<span id=\"build\">$V</span>|" web/index.html
+          sed -i "s|from './room-map.js'|from './room-map.js?v=$V'|; s|from './echo.js'|from './echo.js?v=$V'|; s|from './radar.js'|from './radar.js?v=$V'|; s|addModule('worklet.js')|addModule('worklet.js?v=$V')|" web/lab.js
+          grep -n "?v=" web/index.html web/lab.js
       - name: Smoke-test the wasm engine in Node (person / pillow / fan)
         run: node .github/scripts/lab-smoke.mjs
       - name: Browser test (headless Chrome clicks through the lab)
