@@ -183,7 +183,7 @@ private:
     }
 
     // Breath-to-breath period variability: band-pass by FFT mask, then rising zero crossings.
-    double periodVariability(int L, double& rmsOut) {
+    double periodVariability(int L, double& rmsOut, int* periodsOut = nullptr) {
         for (int i = 0; i < M; ++i) tmp[i] = i < L ? cfloat(float(disp[i])) : cfloat(0);
         fft.perform(tmp.data());
         const int a = hzToBin(cfg.breathLoHz), b = hzToBin(cfg.breathHiHz);
@@ -196,6 +196,7 @@ private:
             const double y0 = tmp[i - 1].real(), y1 = tmp[i].real();
             if (y0 < 0 && y1 >= 0) crossings.push_back(i - 1 + y0 / (y0 - y1));
         }
+        if (periodsOut) *periodsOut = crossings.size() > 1 ? int(crossings.size()) - 1 : 0;
         if (crossings.size() < 4) return -1;
         std::vector<double> per;
         for (size_t i = 1; i < crossings.size(); ++i) per.push_back(crossings[i] - crossings[i - 1]);
@@ -286,6 +287,28 @@ private:
                 break;
             }
         }
+        // Sub-rate check: a true rate g = f·(1/2, 2/3, 3/4) shares some harmonics with f but also owns harmonics
+        // f doesn't have. If those *unique* harmonics clearly stand above the band, the lower rate is real.
+        {
+            int nb2 = 0; for (int k = a; k <= b; ++k) scratch[nb2++] = hAvg[k];
+            std::nth_element(scratch.begin(), scratch.begin() + nb2 / 2, scratch.begin() + nb2);
+            const double bandMed = std::max(1e-30, scratch[nb2 / 2]);
+            const double fracs[3] = {0.5, 2.0 / 3.0, 0.75};
+            double bestG = -1;
+            for (double q : fracs) {
+                const double g = bestK * q;
+                if (g < ca) continue;
+                double uniq = 0; int nu = 0;
+                for (int h = 1; h <= 10; ++h) {
+                    const double hk = g * h; if (hk < a) continue; if (hk > b) break;
+                    const double rel = hk / bestK;                       // near a harmonic of f?
+                    if (std::abs(rel - std::round(rel)) * bestK <= 1.5) continue;
+                    uniq += pAt(hk); ++nu;
+                }
+                if (nu >= 2 && uniq / nu > cfg.heartUniqueHarmRatio * bandMed && (bestG < 0 || g < bestG)) bestG = g;
+            }
+            if (bestG > 0) { bestK = int(std::lround(bestG)); bestS = 0; for (int j = 0; j < nCand; ++j) if (scoreK[j] == bestK) bestS = score[j]; }
+        }
         for (int j = 0; j < nCand; ++j) scratch[j] = score[j];
         std::nth_element(scratch.begin(), scratch.begin() + nCand / 2, scratch.begin() + nCand);
         const double med = std::max(1e-30, scratch[nCand / 2]);
@@ -360,14 +383,17 @@ private:
             }
             r.rangeM = (loBin + bestBin) * cfg.rangePerBin();
             double rms = 0;
-            r.periodCv = periodVariability(L, rms);
+            int periods = 0;
+            r.periodCv = periodVariability(L, rms, &periods);
             r.motionRmsMm = rms * 1000.0;
             breathWaveform(L);
             heartAnalysis(L, bestBin, fb, r);
             r.smallBody = r.breathPerMin > 40.0;
             if (r.periodCv < 0 || rms < cfg.aliveMinRmsM || r.concentration < cfg.aliveMinConcentration) {
                 r.state = AliveState::NoRhythm;        // too few breaths or too little motion (noise)
-            } else if (r.periodCv < cfg.machineCvThresh) {
+            } else if ((r.periodCv < cfg.machineCvThresh && periods >= cfg.machineMinPeriods) ||
+                       (r.periodCv < 0.4 * cfg.machineCvThresh && periods >= 3)) {
+                // "machine" needs many cycles: a calm slow breather shows only ~4 breaths per window
                 r.state = AliveState::SteadyMachine;
                 r.confidence = 0.0;
             } else {

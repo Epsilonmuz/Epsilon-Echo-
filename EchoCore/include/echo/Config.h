@@ -39,7 +39,9 @@ struct Config {
     double heartSnrThresh  = 3.0;   // harmonic-sum score vs median candidate score
     double aliveMinRmsM    = 0.00015; // breathing-band motion must be >= 0.15 mm RMS (chest moves 1–10 mm)
     double aliveMinConcentration = 0.45; // breathing energy must be concentrated in its rhythm
-    double machineCvThresh = 0.02;  // period variation below this = steady machine (fan, washer)
+    double machineCvThresh = 0.02;
+    int    machineMinPeriods = 5;   // need >= 5 steady cycles before calling something a machine
+    double heartUniqueHarmRatio = 4.0; // a lower heart rate's own harmonics must be 4x the band median  // period variation below this = steady machine (fan, washer)
     double aliveHoldSec    = 60.0;  // keep "alive" through breath-holds / quiet breathing
 
     // Motion gating (device must be still for alive analysis)
