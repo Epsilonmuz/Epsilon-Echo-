@@ -32,6 +32,17 @@ and speech:
 | **Thermal monitor** | Turns camera assist off when the phone gets hot; the sonar keeps running. |
 | **Files app** | Saves recorded sessions (raw mic audio, motion and your tags) for tuning on a computer. |
 
+## 🧪 Echo Lab (permanent test website)
+
+**https://epsilonmuz.github.io/Epsilon-Echo-/** runs the same engine, compiled to WebAssembly:
+- **Virtual room:** put a breathing person, child/dog, pillow, fan or curtain at any distance and watch
+  Echo decide.
+- **Test suite:** the regression checks, plus a false-alarm explorer.
+- **Live sonar:** a real sonar test with your laptop's or phone's speaker and mic.
+- **Replay:** drop in a `mic.wav` recorded by the app.
+
+The site rebuilds automatically on every push.
+
 ## Install on your iPhone (no Xcode needed)
 
 1. Each push builds an **unsigned `Echo.ipa`** in GitHub Actions (**Actions → iOS build → Artifacts**).

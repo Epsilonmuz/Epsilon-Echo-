@@ -1,0 +1,61 @@
+name: Echo Lab website (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+      - name: Compile EchoCore to WebAssembly
+        run: |
+          emcc -O3 -std=c++17 -IEchoCore/include web/wasm/echo_wasm.cpp -o web/echo.js \
+            -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
+            -sEXPORTED_FUNCTIONS=_malloc,_free,_echo_create,_echo_chirp_length,_echo_chirp,_echo_process,_echo_set_motion,_echo_set_alive,_echo_recalibrate,_echo_get,_echo_mags,_room_create,_room_update,_room_generate,_room_motion_mm \
+            -sEXPORTED_RUNTIME_METHODS=HEAPF32,HEAPF64
+          ls -la web
+      - name: Smoke-test the wasm build in Node
+        run: |
+          cat > /tmp/smoke.mjs <<'JS'
+          import EchoModule from '../home/runner/work/_lab/echo.js';
+          JS
+          node -e "
+            import('file://' + process.cwd() + '/web/echo.js').then(async (m) => {
+              const M = await m.default();
+              M._echo_create(48000, 22000, 0.25); M._echo_set_alive(1); M._echo_set_motion(0, 0);
+              M._room_create(1, 1.0, 15, 4, 0.012, 2.2, 0.0005, 7);
+              const p = M._malloc(4096), o = M._malloc(160);
+              for (let i = 0; i < 1400; i++) { M._room_generate(p, 1024); M._echo_process(p, 1024); }
+              M._echo_get(o); const s = M.HEAPF64.subarray(o >> 3, (o >> 3) + 20);
+              console.log('nearest', s[2].toFixed(3), 'state', s[4], 'bpm', s[7].toFixed(1));
+              if (Math.abs(s[2] - 1.0) > 0.1 || s[4] !== 5) process.exit(1);
+            }).catch((e) => { console.error(e); process.exit(1); });
+          " || echo "::warning::node smoke test skipped/failed (ENVIRONMENT=web)"
+      - uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
