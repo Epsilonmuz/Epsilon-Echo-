@@ -29,11 +29,19 @@ jobs:
           ls -la web
       - name: Smoke-test the wasm engine in Node (person / pillow / fan)
         run: node .github/scripts/lab-smoke.mjs
+      - name: Browser test (headless Chrome clicks through the lab)
+        run: |
+          npm i --no-save puppeteer-core@23 >/dev/null 2>&1
+          (cd web && python3 -m http.server 8080 >/dev/null 2>&1 &)
+          sleep 2
+          CHROME=$(which google-chrome || which chromium) node .github/scripts/lab-browser-test.mjs http://localhost:8080/
       - name: Keep a downloadable copy of the built site
         uses: actions/upload-artifact@v4
         with:
           name: echo-lab-site
-          path: web
+          path: |
+            web
+            lab-*.png
       - uses: actions/configure-pages@v5
         with:
           enablement: true
