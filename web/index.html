@@ -45,6 +45,8 @@
   .check { display:flex; align-items:center; gap:8px; margin-top:10px; color:var(--text); font-size:15px; }
   footer { color:var(--dim); font-size:13px; text-align:center; padding:30px; }
   .sr { position:absolute; left:-9999px; }
+.room-plan { width:100%; height:auto; max-height:430px; display:block; background:#091119; border-radius:12px; touch-action:none; cursor:crosshair; }
+.map-key {font-size:13px;color:var(--dim)} .map-key span {color:var(--accent)} .undo,.mark {margin-top:6px} .summary:empty {display:none}
 </style>
 </head>
 <body>
@@ -91,6 +93,7 @@
         <div class="row"><button class="btn" id="simStart">Run</button><button class="btn secondary" id="simReset">Reset</button></div>
       </div>
       <div>
+        <div class="card" id="simMap" style="margin-bottom:16px"></div>
         <div class="card" aria-live="polite">
           <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="simNearest">—</div></div>
             <div><div class="note">Alive scan</div><div class="state" id="simState">—</div><div class="note" id="simDetail"></div></div></div>
@@ -126,6 +129,7 @@
         <p class="warn">iPhone Safari may send sound to the earpiece while the mic is on, which weakens the chirps. The real test on iPhone is the Echo app itself.</p>
       </div>
       <div>
+        <div class="card" id="liveMap" style="margin-bottom:16px"></div>
         <div class="card" aria-live="polite">
           <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="liveNearest">—</div></div>
             <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail"></div></div></div>
