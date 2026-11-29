@@ -18,7 +18,8 @@ final class RadarModel: ObservableObject {
     @Published private(set) var points: [WorldPoint] = []
     @Published var heading = 0.0        // radians, clockwise from north
     @Published var yawRate = 0.0        // rad/s, + = turning right
-    @Published var x = 0.0, y = 0.0     // metres, from where the session started
+    @Published var x = 0.0              // metres east of where the session started
+    @Published var y = 0.0              // metres north
     @Published var steps = 0
     @Published var lastStep = Date.distantPast
     let ttl: Double = 30
@@ -212,11 +213,14 @@ struct RadarView: View {
         for rp in radar.relative() where rp.d <= maxR + 0.2 {
             let p = pt(rp.rel, rp.d), fade = max(0.15, 1 - rp.age / radar.ttl)
             if rp.point.alive {
-                let pulse = 0.5 + 0.5 * sin(now * 2 * .pi * (aliveBpm ?? 15) / 60), rad = 20 + 8 * pulse
+                let bpm: Double = aliveBpm ?? 15
+                let pulse: Double = 0.5 + 0.5 * Foundation.sin(now * 2 * Double.pi * bpm / 60)
+                let rad: Double = 20 + 8 * pulse
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - rad, y: p.y - rad, width: 2 * rad, height: 2 * rad)),
                          with: .radialGradient(Gradient(colors: [green.opacity(0.8 * fade), green.opacity(0)]), center: p, startRadius: 0, endRadius: rad))
                 if let hr = heartBpm {
-                    let beat = exp(-pow((now * Double(hr) / 60).truncatingRemainder(dividingBy: 1) / 0.12, 2))
+                    let phase: Double = (now * Double(hr) / 60).truncatingRemainder(dividingBy: 1)
+                    let beat: Double = Foundation.exp(-(phase / 0.12) * (phase / 0.12))
                     ctx.draw(Text("♥").font(.system(size: 14 + 8 * beat, weight: .bold)).foregroundColor(heartC), at: p)
                 } else { ctx.fill(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(green)) }
             } else {
