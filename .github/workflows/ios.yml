@@ -42,6 +42,17 @@ jobs:
         with:
           name: Echo-ipa
           path: Echo.ipa
+      - name: Publish rolling "latest" download
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Echo — latest build
+          prerelease: true
+          body: |
+            Unsigned build of `${{ github.sha }}` for SideStore. Download **Echo.ipa** below and open it in SideStore.
+            Built on GitHub's Mac servers (Xcode on macos-15). Always replaced by the newest build.
+          files: Echo.ipa
       - name: Release (on tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
