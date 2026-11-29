@@ -1,7 +1,13 @@
 // Echo Lab — drives the WebAssembly EchoCore (same C++ as the iPhone app).
+import { roomMap } from './room-map.js';
 import EchoModule from './echo.js';
 
 const $ = (id) => document.getElementById(id);
+const simMap = roomMap($('simMap'), false);
+const liveMap = roomMap($('liveMap'), true);
+function showScene() {
+  simMap.scene(+$('kind').value, +$('range').value, +$('wall').value);
+}
 const STATES = ['off', 'listening…', 'hold still', 'no breathing rhythm found', 'steady machine-like motion', 'living thing likely'];
 const QUALITY = ['calibrating', 'good', 'weak echo', 'clipping'];
 const F = { quality: 0, valid: 1, range: 2, strength: 3, state: 4, conf: 5, aliveRange: 6, bpm: 7, cv: 8, rms: 9,
@@ -91,6 +97,7 @@ function roomArgs() {
   return [k === 5 ? 1 : k, +$('range').value, +$('bpm').value, +$('amp').value, +$('echo').value, +$('wall').value, +$('noise').value];
 }
 function simReset() {
+  simMap.range(null);
   create(48000);
   M._echo_set_alive(1);
   M._room_create(...roomArgs(), Math.floor(Math.random() * 1e6));
@@ -110,11 +117,14 @@ function simFrame(t) {
   if (sim.motion.length > 47 * 20) sim.motion.splice(0, sim.motion.length - 47 * 20);
   const s = snapshot();
   renderStatus('sim', s);
+  simMap.range(s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
   drawProfile($('simProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
   drawTrace($('simMotion'), sim.motion, 'last 20 s');
   sim.raf = requestAnimationFrame(simFrame);
 }
 function bindRoom() {
+  showScene();
+  for (const id of ['range', 'wall', 'kind']) $(id).addEventListener('input', () => { showScene(); simMap.range(null); });
   for (const id of Object.keys(sliders)) {
     const el = $(id), out = $(id + 'V');
     const upd = () => { out.textContent = sliders[id](el.value); if (M && sim.running) M._room_update(...roomArgs()); };
@@ -213,7 +223,8 @@ async function liveStart() {
   await live.ctx.audioWorklet.addModule('worklet.js');
   live.node = new AudioWorkletNode(live.ctx, 'echo-sonar', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
   live.node.port.postMessage({ chirp: chirp(), gain: +$('liveGain').value });
-  live.node.port.onmessage = (e) => process(e.data);
+  let lastAudio = -Infinity;
+  live.node.port.onmessage = (e) => { process(e.data); lastAudio = performance.now(); };
   live.ctx.createMediaStreamSource(live.stream).connect(live.node);
   live.node.connect(live.ctx.destination);
   await live.ctx.resume();
@@ -223,6 +234,7 @@ async function liveStart() {
   const loop = () => {
     const s = snapshot();
     renderStatus('live', s);
+    liveMap.range(performance.now() - lastAudio < 400 && s[F.valid] && s[F.quality] === 1 ? s[F.range] : null);
     drawProfile($('liveProfile'), mags(), s[F.rpb], s[F.valid] ? s[F.range] : 0, s[F.state] === 5 ? s[F.aliveRange] : 0);
     live.raf = requestAnimationFrame(loop);
   };
@@ -235,6 +247,7 @@ function onMotion(e) {
   M._echo_set_motion(rot, acc);
 }
 function liveStop() {
+  liveMap.range(null);
   cancelAnimationFrame(live.raf);
   window.removeEventListener('devicemotion', onMotion);
   live.stream?.getTracks().forEach((t) => t.stop());
