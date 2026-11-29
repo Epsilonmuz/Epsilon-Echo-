@@ -83,7 +83,8 @@ export class WorldMap {
 
 // ---------- radar drawing (heading-up, you in the middle) ----------
 export function drawRadar(canvas, { nav, map, imperial, alive, beat, nearest, quality, maxR = 3.2, calm = false }) {
-  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.getAttribute('height') * 1;
+  if (!canvas.dataset.h) { canvas.dataset.h = canvas.getAttribute('height'); canvas.style.height = canvas.dataset.h + 'px'; }
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = +canvas.dataset.h;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const g = canvas.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const cx = w / 2, cy = h * 0.56, R = Math.min(w / 2 - 22, h * 0.52), s = R / maxR, now = performance.now() / 1000;

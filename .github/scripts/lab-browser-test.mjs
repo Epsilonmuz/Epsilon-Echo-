@@ -50,6 +50,23 @@ await page.click('#liveStart');
 await new Promise((r) => setTimeout(r, 4000));
 const live = await page.evaluate(() => document.getElementById('liveInfo').textContent + ' | ' + document.getElementById('liveStats').innerText.replace(/\s+/g, ' '));
 console.log('live:', live);
+// Phone / Retina check: canvases must keep their size (no growth, no per-frame resets = no blinking)
+const phone = await browser.newPage();
+await phone.setViewport({ width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+phone.on('pageerror', (e) => errors.push('phone pageerror: ' + e.message));
+await phone.goto(url, { waitUntil: 'networkidle0' });
+await phone.waitForFunction(() => !document.getElementById('loading'), { timeout: 20000 });
+await new Promise((r) => setTimeout(r, 3000));
+const canv = await phone.evaluate(() => new Promise((res) => {
+  const cs = [...document.querySelectorAll('canvas')].filter((c) => c.offsetParent);
+  const start = cs.map((c) => c.width + 'x' + c.height); let n = 0, resets = 0;
+  const tick = () => { cs.forEach((c, i) => { if (c.width + 'x' + c.height !== start[i]) resets++; });
+    if (++n < 90) requestAnimationFrame(tick);
+    else res({ resets, sizes: cs.map((c) => [c.id, Math.round(c.getBoundingClientRect().height), +(c.dataset.h || c.getAttribute('height'))]) }); };
+  requestAnimationFrame(tick); }));
+console.log('phone canvases:', JSON.stringify(canv));
+if (canv.resets) errors.push(`phone: canvases resized ${canv.resets} times (blinking)`);
+for (const [id, shown, want] of canv.sizes) if (Math.abs(shown - want) > 2) errors.push(`phone: ${id} is ${shown}px tall, expected ${want}px`);
 await browser.close();
 
 const bad = errors.filter((e) => !/favicon/.test(e));

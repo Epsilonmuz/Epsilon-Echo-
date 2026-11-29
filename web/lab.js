@@ -55,8 +55,15 @@ function setClass(id, cls) { const el = $(id); if (el && el.className !== cls) e
 const reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- drawing ----------
+// Logical (CSS) height is read ONCE from the HTML attribute and pinned in CSS. Setting c.height for
+// sharp Retina drawing rewrites that attribute, so re-reading it every frame made canvases grow
+// exponentially on phones (and every resize clears the canvas = blinking).
+export function canvasSize(c) {
+  if (!c.dataset.h) { c.dataset.h = c.getAttribute('height'); c.style.height = c.dataset.h + 'px'; }
+  return [c.clientWidth, +c.dataset.h];
+}
 function fitCanvas(c) {
-  const r = window.devicePixelRatio || 1, w = c.clientWidth, h = c.getAttribute('height') * 1;
+  const r = window.devicePixelRatio || 1, [w, h] = canvasSize(c);
   if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
   const g = c.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); return [g, w, h];
 }
