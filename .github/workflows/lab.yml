@@ -29,6 +29,11 @@ jobs:
           ls -la web
       - name: Smoke-test the wasm engine in Node (person / pillow / fan)
         run: node .github/scripts/lab-smoke.mjs
+      - name: Keep a downloadable copy of the built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: echo-lab-site
+          path: web
       - uses: actions/configure-pages@v5
         with:
           enablement: true
