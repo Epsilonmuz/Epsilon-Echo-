@@ -12,6 +12,7 @@ struct ContentView: View {
                 VStack(spacing: 18) {
                     startButton
                     statusCard
+                    radarCard
                     aliveCard
                     actionRow
                     if echo.cameraAssist || !echo.cameraInfo.isEmpty { cameraCard }
@@ -60,6 +61,18 @@ struct ContentView: View {
         .padding().background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.08)))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(echo.nearest.map { "Nearest obstacle \(EchoFormat.distance($0))" } ?? "No obstacle in range")
+    }
+
+    private var radarCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RadarView(radar: echo.radar, nearest: echo.nearest, aliveBpm: nil, heartBpm: echo.heartRate, listening: echo.running)
+                .frame(height: 340)
+            Toggle(isOn: $echo.voiceGuide) { Label("Voice guidance", systemImage: "speaker.wave.3.fill").font(.headline) }
+            if !echo.lastSpoken.isEmpty {
+                Text("“\(echo.lastSpoken)”").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+        .padding().background(RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.06)))
     }
 
     private var aliveCard: some View {
@@ -173,6 +186,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("Feedback") {
+                    Toggle("Voice guidance (directions, warnings, turning)", isOn: $echo.voiceGuide)
                     Toggle("Tone cues (pitch and pulse = distance)", isOn: $echo.toneCues)
                     Toggle("Haptics", isOn: $echo.hapticsOn)
                     Toggle("Speech", isOn: $echo.speechOn)

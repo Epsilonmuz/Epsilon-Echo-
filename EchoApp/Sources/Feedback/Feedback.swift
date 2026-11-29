@@ -78,7 +78,7 @@ enum EchoUnits: String, CaseIterable, Identifiable {
 
 enum EchoFormat {
     static var useImperial: Bool {
-        switch EchoUnits(rawValue: UserDefaults.standard.string(forKey: "units") ?? "automatic") ?? .automatic {
+        switch EchoUnits(rawValue: UserDefaults.standard.string(forKey: "units") ?? "imperial") ?? .automatic {
         case .metric: return false
         case .imperial: return true
         case .automatic: return Locale.current.measurementSystem == .us

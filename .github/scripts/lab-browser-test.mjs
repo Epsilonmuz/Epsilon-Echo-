@@ -21,6 +21,19 @@ const room = await page.evaluate(() => ({ nearest: document.getElementById('simN
 console.log('virtual room:', JSON.stringify(room));
 await page.screenshot({ path: 'lab-room.png' });
 
+// Walk-around: hold "turn right" then "step", make sure the radar keeps running and guidance talks
+const press = async (id, ms) => {
+  const b = await page.$(id); const box = await b.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
+  await new Promise((r) => setTimeout(r, ms)); await page.mouse.up();
+};
+await press('#wRight', 1500);
+await press('#wFwd', 1200);
+await new Promise((r) => setTimeout(r, 1500));
+const said = await page.evaluate(() => document.getElementById('simSaid').textContent);
+console.log('guidance said:', said);
+if (!said || said === '—') errors.push('voice guidance produced no text');
+
 // Test suite tab
 await page.click('nav button[data-tab="suite"]');
 await page.click('#suiteRun');

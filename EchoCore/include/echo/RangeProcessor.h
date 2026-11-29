@@ -73,6 +73,27 @@ public:
         return o;
     }
 
+    // Up to maxN distinct echoes (call after nearestObstacle(), which refreshes magnitudes and floor).
+    // Peaks must be >= minSepM apart; each must clear the same threshold. Sorted by range.
+    int obstacles(Obstacle* out, int maxN, double minSepM = 0.18) const {
+        const double rpb = cfg.rangePerBin();
+        const int lo = int(std::ceil(cfg.navMinRange / rpb));
+        const int hi = std::min(numBins - 2, int(cfg.navMaxRange / rpb));
+        const float thresh = floor * float(std::pow(10.0, cfg.navThreshDb / 20.0));
+        int n = 0; int lastBin = -1000;
+        const int sep = std::max(2, int(minSepM / rpb));
+        for (int b = lo; b <= hi && n < maxN; ++b) {
+            if (!(mags[b] > thresh && mags[b] >= mags[b - 1] && mags[b] >= mags[b + 1])) continue;
+            // range sidelobes: a peak right after a much stronger one is part of it
+            if (b - lastBin < sep) { if (n > 0 && mags[b] > mags[lastBin]) { --n; } else continue; }
+            const float y0 = mags[b - 1], y1 = mags[b], y2 = mags[b + 1], den = y0 - 2 * y1 + y2;
+            const float off = std::abs(den) > 1e-12f ? 0.5f * (y0 - y2) / den : 0.0f;
+            out[n].valid = true; out[n].rangeM = (b + off) * rpb; out[n].strength = 20.0f * std::log10(y1 / floor);
+            ++n; lastBin = b;
+        }
+        return n;
+    }
+
     const std::vector<cfloat>& getProfile() const { return profile; }
     const std::vector<float>&  getMagnitudes() const { return mags; }
     float noiseFloor() const { return floor; }

@@ -67,6 +67,9 @@
     s.chirpOffset = e.offset;
     s.directPathPeak = e.directPathPeak;
     s.rangePerBin = _cfg.rangePerBin();
+    NSMutableArray<NSNumber *> *ranges = [NSMutableArray arrayWithCapacity:4];
+    for (int i = 0; i < e.numEchoes; ++i) [ranges addObject:@(e.echoes[i].rangeM)];
+    s.echoRanges = ranges;
     s.heartLike = e.alive.heartLike;
     s.heartPerMinute = e.alive.heartPerMin;
     s.heartScore = e.alive.heartSnr;

@@ -1,6 +1,7 @@
 // Echo Lab — drives the WebAssembly EchoCore (same C++ as the iPhone app).
 import { roomMap } from './room-map.js';
 import EchoModule from './echo.js';
+import { Nav, WorldMap, Guide, VirtualRoom, drawRadar } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
 const STATES = ['off', 'listening…', 'hold still', 'no breathing rhythm found', 'steady machine-like motion', 'living thing likely'];
@@ -11,12 +12,12 @@ const F = { quality: 0, valid: 1, range: 2, strength: 3, state: 4, conf: 5, aliv
 const NF = 26;
 const C = { accent: '#5ad8ff', alive: '#4ee38a', heart: '#ff7a8a', warn: '#ffb547', dim: '#8b97a6', line: '#1f2731', bg: '#0b0f14' };
 
-let M; let inPtr, outPtr, magPtr, chirpPtr, wavePtr;
+let M; let inPtr, outPtr, magPtr, chirpPtr, wavePtr, peakPtr;
 const sim = { started: false, running: false, motion: [], lastT: 0, raf: 0, bufPtr: 0 };
 
 // ---------- units ----------
-let imperial = false;
-try { imperial = localStorage.getItem('echoUnits') === 'imperial'; } catch {}
+let imperial = true;   // feet & inches by default
+try { imperial = localStorage.getItem('echoUnits') !== 'metric'; } catch {}
 function dist(m) {
   if (!imperial) return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2)} m`;
   const inches = m * 39.3701;
@@ -44,6 +45,7 @@ function create(sr, narrow = false, level = 0.25) {
 function process(arr) { M.HEAPF32.set(arr, inPtr >> 2); M._echo_process(inPtr, arr.length); }
 function snapshot() { M._echo_get(outPtr); return Array.from(M.HEAPF64.subarray(outPtr >> 3, (outPtr >> 3) + NF)); }
 function mags() { const n = M._echo_mags(magPtr, 256); return M.HEAPF32.slice(magPtr >> 2, (magPtr >> 2) + n); }
+function peaks() { const n = M._echo_peaks(peakPtr, 4); const a = M.HEAPF64.subarray(peakPtr >> 3, (peakPtr >> 3) + 2 * n); const out = []; for (let i = 0; i < n; i++) out.push([a[2 * i], a[2 * i + 1]]); return out; }
 function wave(which) { const n = M._echo_wave(which, wavePtr, 2048); return M.HEAPF32.slice(wavePtr >> 2, (wavePtr >> 2) + n); }
 function chirp() { const n = M._echo_chirp_length(); M._echo_chirp(chirpPtr); return M.HEAPF32.slice(chirpPtr >> 2, (chirpPtr >> 2) + n); }
 
@@ -93,8 +95,10 @@ function heartShape(g, x, y, s, color) {
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
 class View {
-  constructor(prefix) { this.p = prefix; this.fall = []; this.breath = null; this.heart = null; }
-  reset() { this.fall = []; this.breath = null; this.heart = null; }
+  constructor(prefix) { this.p = prefix; this.fall = []; this.breath = null; this.heart = null;
+    this.nav = new Nav(); this.map = new WorldMap(); this.guide = new Guide(); this.lastGuide = 0;
+    this.guide.onSay = (t) => { const el = $(prefix + 'Said'); if (el) el.textContent = t; }; }
+  reset() { this.fall = []; this.breath = null; this.heart = null; this.map.clear(); }
 
   update(s, m, trueMotion) {
     const p = this.p, state = s[F.state];
@@ -128,55 +132,30 @@ class View {
     for (let b = 0; b <= maxBin; b++) row[b] = Math.max(0, 1 + Math.log10(m[b] / peak + 1e-9) / 2.5);   // 50 dB range
     this.fall.push(row); if (this.fall.length > 260) this.fall.shift();
 
-    this.drawScope(s, m);
+    this.drawScope(s);
     this.drawVitals(s, trueMotion);
     this.drawFall(s);
     drawProfile($(p + 'Profile'), m, rpb, s[F.valid] ? s[F.range] : 0, state === 5 ? s[F.aliveRange] : 0);
   }
 
-  drawScope(s, m) {
-    const [g, w, h] = fitCanvas($(this.p + 'Scope'));
-    const maxR = 3.0, ox = w / 2, oy = h - 18, R = Math.min(h - 34, w / 2 - 10);
-    const half = 38 * Math.PI / 180, rpb = s[F.rpb], now = performance.now() / 1000;
-    const arc = (r, a) => { g.beginPath(); g.arc(ox, oy, r, -Math.PI / 2 - a, -Math.PI / 2 + a); };
-    g.clearRect(0, 0, w, h);
-    const bgGrad = g.createRadialGradient(ox, oy, 0, ox, oy, R);
-    bgGrad.addColorStop(0, 'rgba(90,216,255,.06)'); bgGrad.addColorStop(1, 'rgba(90,216,255,0)');
-    g.fillStyle = bgGrad; g.beginPath(); g.moveTo(ox, oy); g.arc(ox, oy, R, -Math.PI / 2 - half, -Math.PI / 2 + half); g.closePath(); g.fill();
-    const maxBin = Math.min(m.length - 1, Math.round(maxR / rpb));
-    let peak = 1e-12; for (let b = 6; b <= maxBin; b++) peak = Math.max(peak, m[b]);
-    for (let b = 6; b <= maxBin; b++) {
-      const v = Math.min(1, Math.sqrt(m[b] / peak)); if (v < 0.06) continue;
-      g.strokeStyle = `rgba(90,216,255,${(0.08 + 0.85 * v * v).toFixed(3)})`; g.lineWidth = Math.max(1.2, rpb / maxR * R + 0.5);
-      arc(b * rpb / maxR * R, half); g.stroke();
+  drawScope(s) {
+    const state = s[F.state];
+    if (s[F.quality] === 1) {   // pin this frame's echoes into the world around you
+      for (const [r] of peaks()) {
+        const isAlive = state === 5 && Math.abs(r - s[F.aliveRange]) < 0.2;
+        this.map.add(this.nav, r, isAlive ? 'alive' : 'obj');
+      }
+      if (state === 5) this.map.add(this.nav, s[F.aliveRange], 'alive');
     }
-    g.strokeStyle = C.line; g.lineWidth = 1;
-    g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox - R * Math.sin(half), oy - R * Math.cos(half)); g.moveTo(ox, oy); g.lineTo(ox + R * Math.sin(half), oy - R * Math.cos(half)); g.stroke();
-    g.font = '11px sans-serif'; g.fillStyle = C.dim;
-    for (const st of gridSteps()) { if (st.m > maxR) break; const r = st.m / maxR * R; arc(r, half); g.stroke(); g.fillText(st.label, ox + r * Math.sin(half) + 4, oy - r * Math.cos(half)); }
-    if (s[F.quality] === 1) {   // ping wavefront (shown ~200× slower than sound)
-      const ph = (now % 1.2) / 1.2;
-      g.strokeStyle = `rgba(233,238,244,${(0.5 * (1 - ph)).toFixed(3)})`; g.lineWidth = 2; arc(ph * R, half); g.stroke();
+    this.map.prune();
+    drawRadar($(this.p + 'Scope'), { nav: this.nav, map: this.map, imperial, quality: s[F.quality],
+      nearest: s[F.valid] ? s[F.range] : 0, alive: state === 5 ? { bpm: s[F.bpm] } : null, beat: state === 5 && s[F.hrLike] ? s[F.hr] : 0 });
+    const t = performance.now();
+    if (t - this.lastGuide > 100) {
+      this.lastGuide = t;
+      this.guide.update({ nav: this.nav, map: this.map, nearest: s[F.valid] ? s[F.range] : 0, quality: s[F.quality],
+        aliveState: state, aliveRange: s[F.aliveRange], small: s[F.small], imperial });
     }
-    if (s[F.valid]) {
-      const r = s[F.range] / maxR * R;
-      g.strokeStyle = C.warn; g.lineWidth = 4; arc(r, half * 0.55); g.stroke();
-      g.fillStyle = C.warn; g.font = '600 13px sans-serif'; g.fillText(dist(s[F.range]), ox + 8, oy - r - 8);
-    }
-    if (s[F.state] === 5) {
-      const r = s[F.aliveRange] / maxR * R, x = ox, y = oy - r;
-      const breathe = 0.5 + 0.5 * Math.sin(2 * Math.PI * (s[F.bpm] / 60) * now);
-      const rad = 30 + 16 * breathe, glow = g.createRadialGradient(x, y, 0, x, y, rad);
-      glow.addColorStop(0, 'rgba(78,227,138,.75)'); glow.addColorStop(1, 'rgba(78,227,138,0)');
-      g.fillStyle = glow; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill();
-      if (s[F.hrLike]) heartShape(g, x, y - 2, 9 + 5 * Math.exp(-Math.pow(((now * s[F.hr] / 60) % 1) / 0.12, 2)), C.heart);
-      else { g.fillStyle = C.alive; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
-      g.fillStyle = C.alive; g.font = '600 13px sans-serif'; g.textAlign = 'center';
-      g.fillText(s[F.small] ? 'small animal / child' : 'person', x, y + 36); g.textAlign = 'start';
-    }
-    g.fillStyle = '#e9eef4'; roundRect(g, ox - 9, oy - 2, 18, 16, 3); g.fill();
-    g.fillStyle = C.accent; g.fillRect(ox - 5, oy - 2, 10, 2);
-    if (s[F.quality] !== 1) { g.fillStyle = C.dim; g.font = '13px sans-serif'; g.textAlign = 'center'; g.fillText(QUALITY[s[F.quality]] + '…', ox, 20); g.textAlign = 'start'; }
   }
 
   drawVitals(s, trueMotion) {
@@ -237,17 +216,49 @@ function roomArgs() {
 }
 function simReset() {
   simMap.range(null);
+  vroom.reset(); views.sim.nav.reset(); views.sim.nav.x = vroom.px; views.sim.nav.y = vroom.py;
   create(48000);
   M._echo_set_alive(1);
   M._room_create(...roomArgs(), Math.floor(Math.random() * 1e6));
   M._room_set_heart(+$('hr').value, +$('hamp').value);
   sim.motion = [];
 }
+// ---- walk-around room ----
+const vroom = new VirtualRoom();
+const walk = { keys: new Set(), lastMove: -1e9, tour: false, tourTurn: 0 };
+function walkStep(dtSim) {
+  const nav = views.sim.nav, turnRate = 1.4, speed = 0.7;   // rad/s, m/s (in simulated time)
+  let turned = 0, moved = false;
+  if (walk.tour) {   // walk until something is close, then turn right a quarter
+    const { best } = vroom.sense();
+    if (walk.tourTurn > 0) { const d = Math.min(walk.tourTurn, turnRate * dtSim); vroom.heading += d; walk.tourTurn -= d; turned = d; }
+    else if (best && best.t < 0.9) walk.tourTurn = Math.PI / 2;
+    else moved = vroom.move(speed * dtSim);
+  }
+  if (walk.keys.has('left')) { vroom.heading -= turnRate * dtSim; turned -= turnRate * dtSim; }
+  if (walk.keys.has('right')) { vroom.heading += turnRate * dtSim; turned += turnRate * dtSim; }
+  if (walk.keys.has('fwd')) moved = vroom.move(speed * dtSim) || moved;
+  if (walk.keys.has('back')) moved = vroom.move(-speed * dtSim) || moved;
+  const prevSteps = Math.floor(Math.hypot(nav.x, nav.y) / 0.7);
+  nav.yawRate = 0.7 * nav.yawRate + 0.3 * (dtSim > 0 ? turned / dtSim : 0);
+  nav.setHeading(vroom.heading);
+  if (moved) { nav.x = vroom.px; nav.y = vroom.py; nav.lastStep = performance.now(); if (Math.floor(Math.hypot(nav.x, nav.y) / 0.7) !== prevSteps) nav.steps++; }
+  else { nav.x = vroom.px; nav.y = vroom.py; }
+  if (moved || Math.abs(turned) > 1e-4) walk.lastMove = performance.now();
+  // what the sonar cone sees from here → drive the simulated echoes
+  const { best, behind } = vroom.sense();
+  if (best) {
+    const kind = best.kind === 'person' ? 1 : 2;
+    M._room_update(kind, best.t, +$('bpm').value, kind === 1 ? +$('amp').value : 0, best.kind === 'wall' ? 0.03 : +$('echo').value,
+                   behind ? behind.t : 0, +$('noise').value);
+  } else M._room_update(0, 1, 15, 0, 0.012, 0, +$('noise').value);
+}
 function simFrame(t) {
   if (!sim.running) return;
   const dt = Math.min(0.1, (t - (sim.lastT || t)) / 1000); sim.lastT = t;
   const samples = Math.round(48000 * dt * +$('speed').value);
-  const moving = $('moving').checked;
+  if ($('walkMode').checked) walkStep(dt * +$('speed').value);
+  const moving = $('moving').checked || performance.now() - walk.lastMove < 500;
   for (let done = 0, i = 0; done < samples; done += 1024, i++) {
     M._room_generate(sim.bufPtr, 1024);
     M._echo_set_motion(moving ? 1.0 : 0.01, moving ? 0.2 : 0.005);
@@ -280,6 +291,19 @@ function bindRoom() {
     [['range', p[0]], ['bpm', p[1]], ['amp', p[2]], ['echo', p[3]], ['hamp', p[4]], ['hr', p[5]]].forEach(([id, v]) => { $(id).value = v; $(id).dispatchEvent(new Event('input')); });
     if (sim.running) { simReset(); sim.started = true; }
   });
+  const hold = (id, key) => {
+    const el = $(id), on = (e) => { e.preventDefault(); walk.keys.add(key); }, off = () => walk.keys.delete(key);
+    el.addEventListener('pointerdown', on); el.addEventListener('pointerup', off); el.addEventListener('pointerleave', off); el.addEventListener('pointercancel', off);
+  };
+  hold('wLeft', 'left'); hold('wRight', 'right'); hold('wFwd', 'fwd'); hold('wBack', 'back');
+  const keymap = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'fwd', ArrowDown: 'back' };
+  window.addEventListener('keydown', (e) => { if (keymap[e.key] && $('tab-room').classList.contains('active') && e.target.tagName !== 'INPUT') { walk.keys.add(keymap[e.key]); e.preventDefault(); } });
+  window.addEventListener('keyup', (e) => { if (keymap[e.key]) walk.keys.delete(keymap[e.key]); });
+  $('wTour').onclick = () => { walk.tour = !walk.tour; $('wTour').textContent = walk.tour ? 'Stop tour' : 'Auto tour'; };
+  $('simVoice').onchange = () => { views.sim.guide.enabled = $('simVoice').checked; if (!$('simVoice').checked) speechSynthesis?.cancel(); };
+  const syncWalk = () => { for (const id of ['kind', 'range', 'wall']) $(id).disabled = $('walkMode').checked; };
+  $('walkMode').onchange = () => { syncWalk(); if (sim.started) simReset(), sim.started = true; };
+  syncWalk();
   $('simStart').onclick = () => {
     if (sim.running) { sim.running = false; cancelAnimationFrame(sim.raf); $('simStart').textContent = 'Run'; return; }
     if (!sim.started) { simReset(); sim.started = true; }
@@ -362,7 +386,10 @@ async function liveStart() {
   const sr = live.ctx.sampleRate;
   live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
   if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { try { await DeviceMotionEvent.requestPermission(); } catch {} }
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { await DeviceOrientationEvent.requestPermission(); } catch {} }
   window.addEventListener('devicemotion', onMotion);
+  window.addEventListener('deviceorientation', onOrientation);
+  views.live.nav.reset(); views.live.guide.enabled = $('liveVoice').checked;
   create(sr, $('liveNarrow').checked, 1.0);
   M._echo_set_alive($('liveAlive').checked ? 1 : 0);
   M._echo_set_motion(0, 0);
@@ -385,14 +412,39 @@ async function liveStart() {
   };
   loop();
 }
+const liveSensors = { lastHeading: null, lastT: 0, accAvg: 9.81, lastStep: 0, above: false };
+function onOrientation(e) {
+  let deg = null;
+  if (typeof e.webkitCompassHeading === 'number') deg = e.webkitCompassHeading;          // iOS: clockwise from north
+  else if (e.absolute && typeof e.alpha === 'number') deg = 360 - e.alpha;                 // Android absolute
+  else if (typeof e.alpha === 'number') deg = 360 - e.alpha;
+  if (deg === null) return;
+  const nav = views.live.nav, h = deg * Math.PI / 180, t = performance.now();
+  if (liveSensors.lastHeading !== null) {
+    let d = h - liveSensors.lastHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
+    const dt = Math.max(0.016, (t - liveSensors.lastT) / 1000);
+    nav.yawRate = 0.8 * nav.yawRate + 0.2 * (d / dt);
+  }
+  liveSensors.lastHeading = h; liveSensors.lastT = t;
+  nav.setHeading(h);
+}
 function onMotion(e) {
   const r = e.rotationRate || {}, a = e.acceleration || {};
+  const ag = e.accelerationIncludingGravity;
+  if (ag) {   // simple step detector: peaks in total acceleration
+    const mag = Math.hypot(ag.x || 0, ag.y || 0, ag.z || 0), t = performance.now();
+    liveSensors.accAvg = 0.98 * liveSensors.accAvg + 0.02 * mag;
+    if (!liveSensors.above && mag > liveSensors.accAvg + 1.6 && t - liveSensors.lastStep > 330) { liveSensors.above = true; liveSensors.lastStep = t; views.live.nav.step(0.7); }
+    if (mag < liveSensors.accAvg + 0.4) liveSensors.above = false;
+  }
   M._echo_set_motion(Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) * Math.PI / 180, Math.hypot(a.x || 0, a.y || 0, a.z || 0) / 9.81);
 }
 function liveStop() {
   liveMap.range(null);
   cancelAnimationFrame(live.raf);
   window.removeEventListener('devicemotion', onMotion);
+  window.removeEventListener('deviceorientation', onOrientation);
+  views.live.guide.enabled = false;
   live.stream?.getTracks().forEach((t) => t.stop());
   live.ctx?.close();
   live.ctx = null; live.node = null;
@@ -462,12 +514,13 @@ function bindTabs() {
   $('liveGain').addEventListener('input', () => { $('liveGainV').textContent = (+$('liveGain').value).toFixed(2); live.node?.port.postMessage({ gain: +$('liveGain').value }); });
   $('liveGainV').textContent = (+$('liveGain').value).toFixed(2);
   M = await EchoModule();
-  inPtr = M._malloc(8192 * 4); outPtr = M._malloc(NF * 8); magPtr = M._malloc(256 * 4); chirpPtr = M._malloc(8192 * 4); wavePtr = M._malloc(2048 * 4);
+  peakPtr = M._malloc(8 * 8); inPtr = M._malloc(8192 * 4); outPtr = M._malloc(NF * 8); magPtr = M._malloc(256 * 4); chirpPtr = M._malloc(8192 * 4); wavePtr = M._malloc(2048 * 4);
   sim.bufPtr = M._malloc(1024 * 4);
   $('loading').remove();
   $('suiteRun').onclick = runSuite;
   $('faRun').onclick = runFalseAlarms;
   $('liveStart').onclick = () => liveStart().catch((e) => { $('liveInfo').textContent = 'Could not start: ' + e.message; liveStop(); });
+  $('liveVoice').onchange = () => { views.live.guide.enabled = !!live.ctx && $('liveVoice').checked; };
   $('liveAlive').onchange = () => live.ctx && M._echo_set_alive($('liveAlive').checked ? 1 : 0);
   $('replayFile').onchange = (e) => e.target.files[0] && replay(e.target.files[0]).catch((err) => { $('replayInfo').textContent = err.message; });
   $('simStart').click();

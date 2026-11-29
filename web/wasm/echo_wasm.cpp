@@ -53,6 +53,14 @@ EMSCRIPTEN_KEEPALIVE int echo_mags(float* out, int maxN) {
     return n;
 }
 
+// Up to 4 distinct echoes this frame: pairs (rangeM, strengthDb). Returns count.
+EMSCRIPTEN_KEEPALIVE int echo_peaks(double* out, int maxN) {
+    const auto& s = g_engine->latest();
+    const int n = std::min(maxN, s.numEchoes);
+    for (int i = 0; i < n; ++i) { out[2 * i] = s.echoes[i].rangeM; out[2 * i + 1] = s.echoes[i].strength; }
+    return n;
+}
+
 // Recovered waveforms from the last alive analysis (metres): which 0 = breathing, 1 = heartbeat "knock" band
 EMSCRIPTEN_KEEPALIVE int echo_wave(int which, float* out, int maxN) {
     const auto& w = which == 0 ? g_engine->aliveDetector().breathWaveform() : g_engine->aliveDetector().heartWaveform();

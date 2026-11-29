@@ -127,6 +127,11 @@ int main() {
                     a.heartLike, a.heartPerMin, a.smallBody ? "  [small body]" : "");
         const double expectR = sc.paths.back().rangeM;
         check(o.snap.offset >= 0, "calibrated chirp offset");
+        if (sc.paths.size() >= 2) {   // wall at 2.2 m must show up as a second echo
+            bool sawWall = false;
+            for (int i = 0; i < o.snap.numEchoes; ++i) if (std::abs(o.snap.echoes[i].rangeM - 2.2) < 0.1) sawWall = true;
+            check(sawWall, "back wall reported as a separate echo");
+        }
         check(std::abs(o.meanNearest - expectR) < 0.10, "nearest obstacle within ±10 cm");
         if (sc.name.rfind("person 1.0", 0) == 0) {
             check(a.state == AliveState::AliveLikely, "detected as living");

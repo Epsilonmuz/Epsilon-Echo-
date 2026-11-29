@@ -19,7 +19,7 @@ final class EchoController: ObservableObject {
     @Published var cameraInfo = ""
     @Published var debugText = ""
     @Published var heartRate: Int?          // research: heartbeat-like rhythm, never a medical reading
-    @AppStorage("units") var units = EchoUnits.automatic.rawValue
+    @AppStorage("units") var units = EchoUnits.imperial.rawValue   // feet & inches by default
 
     // Settings (persisted)
     @AppStorage("toneCues") var toneCues = true
@@ -38,6 +38,10 @@ final class EchoController: ObservableObject {
     let speech = SpeechService()
     let vision = VisionDepthService()
     let logger = SessionLogger()
+    let radar = RadarModel()
+    let guide = VoiceGuide()
+    @AppStorage("voiceGuide") var voiceGuide = true { didSet { guide.enabled = voiceGuide } }
+    @Published var lastSpoken = ""
 
     private var timer: Timer?
     private var heading = 0.0
@@ -49,6 +53,8 @@ final class EchoController: ObservableObject {
     private init() {
         haptics.enabled = hapticsOn
         speech.enabled = speechOn
+        guide.enabled = voiceGuide
+        guide.onSay = { [weak self] t in self?.lastSpoken = t }
         audio.onRouteProblem = { [weak self] msg in Task { @MainActor in self?.warning = msg; self?.speech.say(msg) } }
         let audio = self.audio, logger = self.logger           // non-isolated references for sensor threads
         motion.onSample = { [weak self] rot, acc, head, pitch in
@@ -79,6 +85,7 @@ final class EchoController: ObservableObject {
             audio.onRawInput = { [logger] p, n in logger.writeMic(p, n) }
         }
         motion.start()
+        radar.start()
         UIApplication.shared.isIdleTimerDisabled = true
         running = true
         speech.say("Echo on.", interrupt: true)
@@ -91,7 +98,7 @@ final class EchoController: ObservableObject {
         guard running else { return }
         timer?.invalidate(); timer = nil
         audio.cues.silence()
-        audio.stop(); motion.stop()
+        audio.stop(); motion.stop(); radar.stop()
         if cameraAssist { cameraAssist = false }
         if logger.isLogging { logger.stop() }
         audio.onRawInput = nil
@@ -140,6 +147,17 @@ final class EchoController: ObservableObject {
         updateAlive(s)
         updateCamera(sonar: near)
 
+        // Radar: pin this frame's echoes into the world around the user; spoken guidance
+        radar.setHeading(heading)
+        let aliveNow = aliveMode && s.aliveState == .likely
+        if s.quality == .good {
+            for r in s.echoRanges.map(\.doubleValue) { radar.add(range: r, alive: aliveNow && abs(r - s.aliveRange) < 0.2) }
+            if aliveNow { radar.add(range: s.aliveRange, alive: true) }
+        }
+        radar.prune()
+        guide.update(radar: radar, nearest: near, quality: s.quality, aliveLikely: aliveNow, aliveRange: s.aliveRange,
+                     smallBody: s.smallBody, speech: speech)
+
         debugText = String(format: "frames %ld · offset %d · direct %.0f · still %@ · cv %.3f · conc %.2f · rms %.2f mm",
                            s.frames, s.chirpOffset, s.directPathPeak, s.deviceStill ? "yes" : "no",
                            s.periodCv, s.concentration, s.motionRmsMm)
@@ -165,7 +183,7 @@ final class EchoController: ObservableObject {
         if s.aliveState != lastAliveState {
             if s.aliveState == .likely && !s.aliveHeld {
                 audio.cues.playAliveChime(); haptics.aliveSignature()
-                speech.say("\(s.smallBody ? "Small animal or child" : "Person") likely, \(EchoFormat.spoken(s.aliveRange)) ahead.")
+                if !voiceGuide { speech.say("\(s.smallBody ? "Small animal or child" : "Person") likely, \(EchoFormat.spoken(s.aliveRange)) ahead.") }
             } else if s.aliveState == .holdStill && lastAliveState != .holdStill {
                 speech.say("Hold still.")
             } else if s.aliveState == .steadyMachine {

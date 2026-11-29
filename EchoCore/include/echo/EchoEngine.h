@@ -15,6 +15,8 @@ enum class EchoQuality { Calibrating, Good, Weak, Clipping };
 struct EchoSnapshot {
     EchoQuality quality = EchoQuality::Calibrating;
     Obstacle    nearest;
+    Obstacle    echoes[4];        // up to 4 distinct echoes this frame, nearest first
+    int         numEchoes = 0;
     AliveResult alive;
     bool        deviceStill = false;
     long        frames = 0;
@@ -100,6 +102,7 @@ private:
         const bool st = still.load();
         snap.deviceStill = st;
         snap.nearest = range.nearestObstacle();   // also refreshes range.noiseFloor()
+        snap.numEchoes = range.obstacles(snap.echoes, 4);
         if (aliveEnabled) { alive.push(range.getProfile(), st, range.noiseFloor()); snap.alive = alive.latest(); }
         else snap.alive = {};
         snap.quality = clipCount > N / 50 ? EchoQuality::Clipping
