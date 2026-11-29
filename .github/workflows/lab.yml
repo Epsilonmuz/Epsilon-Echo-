@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -42,14 +42,25 @@ jobs:
           path: |
             web
             lab-*.png
+      - name: Publish built site to the gh-pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./web
+          exclude_assets: 'wasm/**'
+          force_orphan: true
       - uses: actions/configure-pages@v5
+        id: pages
+        continue-on-error: true   # fails until Settings → Pages → Source is set
         with:
           enablement: true
       - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outcome == 'success'
         with:
           path: web
   deploy:
     needs: build
+    continue-on-error: true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
