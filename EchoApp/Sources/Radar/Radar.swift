@@ -177,8 +177,9 @@ struct RadarView: View {
     }
 
     private func draw(_ ctx: GraphicsContext, _ size: CGSize, _ now: Double) {
-        let maxR = 3.2, cx = size.width / 2, cy = size.height * 0.56
-        let R = min(size.width / 2 - 24, size.height * 0.52), s = R / maxR
+        let W = Double(size.width), H = Double(size.height)
+        let maxR = 3.2, cx = W / 2, cy = H * 0.56
+        let R: Double = min(W / 2 - 24, H * 0.52), s: Double = R / maxR
         func pt(_ rel: Double, _ d: Double) -> CGPoint { CGPoint(x: cx + sin(rel) * d * s, y: cy - cos(rel) * d * s) }
         let accent = Color(red: 0.35, green: 0.85, blue: 1.0), amber = Color(red: 1, green: 0.71, blue: 0.28)
         let green = Color(red: 0.31, green: 0.89, blue: 0.54), heartC = Color(red: 1, green: 0.48, blue: 0.54)
@@ -205,9 +206,9 @@ struct RadarView: View {
         }
         // compass ring (turns opposite to your heading)
         for (i, name) in ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].enumerated() {
-            let a = Double(i) * .pi / 4 - radar.heading, r = R + 13
+            let a: Double = Double(i) * Double.pi / 4 - radar.heading, r: Double = R + 13
             ctx.draw(Text(name).font(i % 2 == 0 ? .caption.bold() : .caption2).foregroundColor(i == 0 ? heartC : .gray),
-                     at: CGPoint(x: cx + sin(a) * r, y: cy - cos(a) * r))
+                     at: CGPoint(x: cx + Foundation.sin(a) * r, y: cy - Foundation.cos(a) * r))
         }
         // remembered echoes
         for rp in radar.relative() where rp.d <= maxR + 0.2 {
