@@ -37,9 +37,12 @@ function setUnits(imp) {
 }
 
 // ---------- engine helpers ----------
-function create(sr, narrow = false, level = 0.25) {
+// band: 'ultra' 18–22 kHz (default) · 'narrow' 18–20.5 kHz · 'audible' 6–10 kHz (browsers that filter ultrasound)
+function create(sr, band = 'ultra', level = 0.25) {
+  if (band === true) band = 'narrow'; else if (band === false) band = 'ultra';
   sim.started = false;
-  M._echo_create(sr, narrow ? 20500 : 22000, level);
+  const [f0, f1] = band === 'audible' ? [6000, 10000] : band === 'narrow' ? [18000, 20500] : [18000, 22000];
+  M._echo_create(sr, f0, f1, level);
   views.sim.reset(); views.live.reset();
 }
 function process(arr) { M.HEAPF32.set(arr, inPtr >> 2); M._echo_process(inPtr, arr.length); }
@@ -110,7 +113,17 @@ class View {
   constructor(prefix) { this.p = prefix; this.fall = []; this.breath = null; this.heart = null;
     this.nav = new Nav(); this.map = new WorldMap(); this.guide = new Guide(); this.lastGuide = 0;
     this.guide.onSay = (t) => { const el = $(prefix + 'Said'); if (el) el.textContent = t; }; }
-  reset() { this.fall = []; this.breath = null; this.heart = null; this.map.clear(); }
+  reset() { this.fall = []; this.breath = null; this.heart = null; this.map.clear(); this.startT = 0; this.near = 0; }
+
+  signalBanner(s, now) {
+    const el = $('liveSignal'); if (!el) return;
+    if (!this.startT) this.startT = now;
+    let msg = '';
+    if (s[F.quality] === 0 && now - this.startT > 4000) msg = 'No chirp heard yet. Turn the volume all the way up and make sure the bottom speaker and mic are uncovered.';
+    else if (s[F.quality] !== 0 && s[F.direct] < 15) msg = `No usable sonar signal (strength ${s[F.direct].toFixed(0)}×). This browser is probably filtering the ultrasonic chirps. Turn on “Audible test band” above, or use the Echo app.`;
+    else if (s[F.quality] === 3) msg = 'Too loud (clipping). Lower the chirp level in Details, or move the phone away from your body.';
+    if (el.textContent !== msg) { el.textContent = msg; el.style.display = msg ? 'block' : 'none'; }
+  }
 
   // Hold the last good distance briefly and smooth it, so one missed ping doesn't flash the display.
   heldNearest(s) {
@@ -125,6 +138,10 @@ class View {
 
   update(s, m, trueMotion) {
     const p = this.p, state = s[F.state], now = performance.now();
+    // Signal check: without a clear direct speaker→mic chirp, any "echo" is noise — show nothing rather than guess.
+    this.signalOk = s[F.quality] === 1 && s[F.direct] >= 15;
+    if (p === 'live') this.signalBanner(s, now);
+    if (!this.signalOk) { s = s.slice(); s[F.valid] = 0; if (state === 5 || state === 4) s[F.state] = 3; }
     const near = this.heldNearest(s);
     this.shown = near;
     if (!this.lastText || now - this.lastText > 250) {          // text at most 4×/s
@@ -172,7 +189,7 @@ class View {
 
   drawScope(s) {
     const state = s[F.state];
-    if (s[F.quality] === 1) {   // pin this frame's echoes into the world around you
+    if (this.signalOk) {   // pin this frame's echoes into the world around you
       for (const [r] of peaks()) {
         const isAlive = state === 5 && Math.abs(r - s[F.aliveRange]) < 0.2;
         this.map.add(this.nav, r, isAlive ? 'alive' : 'obj');
@@ -180,13 +197,13 @@ class View {
       if (state === 5) this.map.add(this.nav, s[F.aliveRange], 'alive');
     }
     this.map.prune();
-    drawRadar($(this.p + 'Scope'), { nav: this.nav, map: this.map, imperial, quality: s[F.quality],
+    drawRadar($(this.p + 'Scope'), { nav: this.nav, map: this.map, imperial, quality: this.signalOk ? 1 : 2,
       nearest: this.shown, alive: state === 5 ? { bpm: s[F.bpm] } : null, beat: state === 5 && s[F.hrLike] ? s[F.hr] : 0, calm: reducedMotion });
     const t = performance.now();
     if (t - this.lastGuide > 100) {
       this.lastGuide = t;
       this.guide.update({ nav: this.nav, map: this.map, nearest: this.shown, quality: s[F.quality],
-        aliveState: state, aliveRange: s[F.aliveRange], small: s[F.small], imperial });
+        aliveState: this.signalOk ? state : 3, aliveRange: s[F.aliveRange], small: s[F.small], imperial });
     }
   }
 
@@ -216,6 +233,7 @@ class View {
     const c = $(this.p + 'Fall'), [g, w, h] = fitCanvas(c);
     const rows = this.fall; if (!rows.length) return;
     const r = window.devicePixelRatio || 1, W = c.width, H = c.height;
+    if (!W || !H) return;   // hidden (folded details)
     const img = g.createImageData(W, H), n = rows[0].length, rpb = s[F.rpb], maxR = 3;
     const binOfX = new Int32Array(W);
     for (let x = 0; x < W; x++) binOfX[x] = Math.min(n - 1, Math.floor((x / W) * maxR / rpb));
@@ -411,18 +429,27 @@ async function runFalseAlarms() {
 
 // ---------- live ----------
 const live = { ctx: null, node: null, stream: null, raf: 0 };
+function liveBand() { return $('liveAudible').checked ? 'audible' : $('liveNarrow').checked ? 'narrow' : 'ultra'; }
+// iPhone only grants motion/compass access if asked *directly* inside the tap — before any other await.
+function liveTap() {
+  if (live.ctx) { liveStop(); return; }
+  const asks = [];
+  if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) asks.push(DeviceMotionEvent.requestPermission().catch(() => 'denied'));
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) asks.push(DeviceOrientationEvent.requestPermission().catch(() => 'denied'));
+  Promise.all(asks).then((r) => { live.motionAccess = r.every((x) => x !== 'denied'); return liveStart(); })
+    .catch((e) => { $('liveInfo').textContent = 'Could not start: ' + e.message; setText('liveSensors', 'Could not start: ' + e.message); liveStop(); });
+}
 async function liveStart() {
-  if (live.ctx) return liveStop();
   try { live.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000, latencyHint: 'interactive' }); }
   catch { live.ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+  await live.ctx.resume();   // still inside the tap's activation on iOS
   const sr = live.ctx.sampleRate;
   live.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-  if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { try { await DeviceMotionEvent.requestPermission(); } catch {} }
-  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { await DeviceOrientationEvent.requestPermission(); } catch {} }
   window.addEventListener('devicemotion', onMotion);
   window.addEventListener('deviceorientation', onOrientation);
+  liveSensors.gotHeading = false; liveSensors.lastHeading = null;
   views.live.nav.reset(); views.live.guide.enabled = $('liveVoice').checked;
-  create(sr, $('liveNarrow').checked, 1.0);
+  create(sr, liveBand(), 1.0);
   M._echo_set_alive($('liveAlive').checked ? 1 : 0);
   M._echo_set_motion(0, 0);
   await live.ctx.audioWorklet.addModule('worklet.js');
@@ -432,25 +459,40 @@ async function liveStart() {
   live.node.port.onmessage = (e) => { process(e.data); lastAudio = performance.now(); };
   live.ctx.createMediaStreamSource(live.stream).connect(live.node);
   live.node.connect(live.ctx.destination);
-  await live.ctx.resume();
   const track = live.stream.getAudioTracks()[0], set = track.getSettings ? track.getSettings() : {};
-  $('liveInfo').textContent = `Running at ${sr} Hz · mic: ${track.label || 'default'} · echo-cancel ${set.echoCancellation ? 'ON (bad)' : 'off'}`;
+  $('liveInfo').textContent = `Running at ${sr} Hz · band ${liveBand()} · mic: ${track.label || 'default'} · echo-cancel ${set.echoCancellation ? 'ON (bad)' : 'off'}`;
   $('liveStart').textContent = 'Stop'; $('liveStart').classList.add('stop');
+  let lastSensorText = 0;
   const loop = () => {
     const snap = snapshot();
     views.live.update(snap, mags(), null);
     liveMap.range(performance.now() - lastAudio < 400 && views.live.shown ? views.live.shown : null);
+    if (performance.now() - lastSensorText > 500) {
+      lastSensorText = performance.now();
+      const nav = views.live.nav, c = nav.compass();
+      setText('liveSensors', liveSensors.gotHeading
+        ? `Compass on · facing ${Math.round(c.deg)}° · ${nav.steps} steps`
+        : (live.motionAccess === false ? 'Compass blocked. Tap Stop, then Start again and choose Allow (or Settings › Safari › Motion & Orientation Access).'
+                                       : 'Waiting for the compass… (laptops have none — the radar stays facing forward)'));
+    }
     live.raf = requestAnimationFrame(loop);
   };
   loop();
 }
-const liveSensors = { lastHeading: null, lastT: 0, accAvg: 9.81, lastStep: 0, above: false };
+function liveRetune() {   // band change while running: new chirp, same audio graph
+  if (!live.ctx || !live.node) return;
+  create(live.ctx.sampleRate, liveBand(), 1.0);
+  M._echo_set_alive($('liveAlive').checked ? 1 : 0);
+  live.node.port.postMessage({ chirp: chirp() });
+}
+const liveSensors = { lastHeading: null, lastT: 0, accAvg: 9.81, lastStep: 0, above: false, gotHeading: false };
 function onOrientation(e) {
   let deg = null;
   if (typeof e.webkitCompassHeading === 'number') deg = e.webkitCompassHeading;          // iOS: clockwise from north
   else if (e.absolute && typeof e.alpha === 'number') deg = 360 - e.alpha;                 // Android absolute
   else if (typeof e.alpha === 'number') deg = 360 - e.alpha;
   if (deg === null) return;
+  liveSensors.gotHeading = true;
   const nav = views.live.nav, h = deg * Math.PI / 180, t = performance.now();
   if (liveSensors.lastHeading !== null) {
     let d = h - liveSensors.lastHeading; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -479,7 +521,8 @@ function liveStop() {
   views.live.guide.enabled = false;
   live.stream?.getTracks().forEach((t) => t.stop());
   live.ctx?.close();
-  live.ctx = null; live.node = null;
+  live.ctx = null; live.node = null; views.live.startT = 0;
+  const sig = $('liveSignal'); if (sig) { sig.textContent = ''; sig.style.display = 'none'; }
   $('liveStart').textContent = 'Start live sonar'; $('liveStart').classList.remove('stop');
 }
 
@@ -507,7 +550,7 @@ function parseWav(buf) {
 }
 async function replay(file) {
   const { x, sr } = parseWav(await file.arrayBuffer());
-  create(sr, $('replayNarrow').checked);
+  create(sr, $('replayNarrow').checked ? 'narrow' : 'ultra');
   M._echo_set_alive(1);
   const still = $('replayStill').checked;
   M._echo_set_motion(still ? 0 : 1, still ? 0 : 1);
@@ -551,7 +594,8 @@ function bindTabs() {
   $('loading').remove();
   $('suiteRun').onclick = runSuite;
   $('faRun').onclick = runFalseAlarms;
-  $('liveStart').onclick = () => liveStart().catch((e) => { $('liveInfo').textContent = 'Could not start: ' + e.message; liveStop(); });
+  $('liveStart').onclick = liveTap;
+  $('liveAudible').onchange = liveRetune; $('liveNarrow').onchange = liveRetune;
   $('liveVoice').onchange = () => { views.live.guide.enabled = !!live.ctx && $('liveVoice').checked; };
   $('liveAlive').onchange = () => live.ctx && M._echo_set_alive($('liveAlive').checked ? 1 : 0);
   $('replayFile').onchange = (e) => e.target.files[0] && replay(e.target.files[0]).catch((err) => { $('replayInfo').textContent = err.message; });

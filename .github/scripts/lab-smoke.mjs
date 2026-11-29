@@ -11,7 +11,7 @@ const cases = [
 ];
 let fail = 0;
 for (const c of cases) {
-  M._echo_create(48000, 22000, 0.25); M._echo_set_alive(1); M._echo_set_motion(0, 0);
+  M._echo_create(48000, 18000, 22000, 0.25); M._echo_set_alive(1); M._echo_set_motion(0, 0);
   M._room_create(c.kind, 1.0, c.bpm, c.amp, 0.012, 2.2, 0.0005, 7);
   for (let i = 0; i < 1400; i++) { M._room_generate(p, 1024); M._echo_process(p, 1024); }
   M._echo_get(o);

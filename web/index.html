@@ -59,6 +59,8 @@
   .vital .v { font-size:30px; font-weight:800; font-variant-numeric: tabular-nums; }
   .vital .l { color:var(--dim); font-size:13px; }
   .vital.breath .v { color:var(--alive); } .vital.heart .v { color:#ff7a8a; }
+  .toggles { display:flex; flex-wrap:wrap; gap:4px 18px; }
+  details.card > summary { list-style: revert; }
   .scopewrap { display:grid; grid-template-columns: 1.15fr 1fr; gap:16px; }
   @media (max-width: 1000px) { .scopewrap { grid-template-columns: 1fr; } }
 </style>
@@ -146,40 +148,40 @@
     </div>
   </section>
 
-  <!-- LIVE -->
+  <!-- LIVE (phone-first) -->
   <section class="tab" id="tab-live" role="tabpanel">
-    <div class="grid">
-      <div class="card">
-        <h2>Real sonar with this device</h2>
-        <p class="note">Uses your device's own speaker and microphone, like the app does. Works best on a laptop or with the phone app. Turn the volume up. Dogs and cats can hear the chirps.</p>
-        <label class="check"><input id="liveNarrow" type="checkbox"> Narrow band 18–20.5 kHz (weak speakers)</label>
-        <label for="liveGain">Chirp level <output id="liveGainV"></output></label><input id="liveGain" type="range" min="0.05" max="1" step="0.05" value="0.5">
-        <label class="check"><input id="liveAlive" type="checkbox" checked> Alive scan</label>
+    <div class="card">
+      <button class="btn" id="liveStart" style="min-height:64px;font-size:20px;margin-top:0">Start live sonar</button>
+      <div class="row" style="margin-top:14px" aria-live="polite">
+        <div><div class="note">Nearest</div><div class="big" id="liveNearest">—</div></div>
+        <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail">&nbsp;</div></div>
+      </div>
+      <div id="liveSignal" class="warn" style="display:none;margin-top:10px"></div>
+      <div class="toggles">
         <label class="check"><input id="liveVoice" type="checkbox" checked> 🔊 Voice guidance</label>
-        <p class="note">On a phone, the radar uses the compass to turn with you and counts your steps to move you. Allow motion &amp; orientation access when asked.</p>
-        <button class="btn" id="liveStart">Start live sonar</button>
-        <p class="note" id="liveInfo"></p>
-        <p class="warn">iPhone Safari may send sound to the earpiece while the mic is on, which weakens the chirps. The real test on iPhone is the Echo app itself.</p>
-        <div id="liveMap" style="margin-top:16px"></div>
+        <label class="check"><input id="liveAlive" type="checkbox" checked> Alive scan</label>
+        <label class="check"><input id="liveAudible" type="checkbox"> Audible test band (6–10 kHz, for iPhone Safari)</label>
       </div>
-      <div>
-        <div class="card" aria-live="polite">
-          <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="liveNearest">—</div></div>
-            <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail">&nbsp;</div></div></div>
-          <div class="stats" id="liveStats"></div>
-        </div>
-        <div class="scopewrap" style="margin-top:16px">
-          <div class="card"><h2>Radar: turns and moves with you</h2><canvas id="liveScope" height="400"></canvas>
-            <p class="note" aria-live="polite">🔊 <span id="liveSaid">—</span></p></div>
-          <div class="card"><h2>Vital signs</h2>
-            <div class="vitals"><div class="vital breath"><div class="v" id="liveBreathV">—</div><div class="l">breathing / min</div></div>
-              <div class="vital heart"><div class="v" id="liveHeartV">—</div><div class="l" id="liveHeartL">heartbeat-like rhythm / min</div></div></div>
-            <canvas id="liveVitals" height="230"></canvas></div>
-        </div>
-        <div class="card" style="margin-top:16px"><h2>Echo waterfall</h2><canvas id="liveFall" height="200"></canvas></div>
-        <div class="card" style="margin-top:16px"><h2>Live echo trace</h2><canvas id="liveProfile" height="150"></canvas></div>
-      </div>
+      <p class="note" id="liveSensors"></p>
     </div>
+    <div class="card" style="margin-top:14px">
+      <canvas id="liveScope" height="420" aria-label="Heading-up radar around you"></canvas>
+      <p class="note" aria-live="polite">🔊 <span id="liveSaid">—</span></p>
+      <div class="vitals" style="margin-top:6px"><div class="vital breath"><div class="v" id="liveBreathV">—</div><div class="l">breathing / min</div></div>
+        <div class="vital heart"><div class="v" id="liveHeartV">—</div><div class="l" id="liveHeartL">heartbeat-like rhythm / min</div></div></div>
+    </div>
+    <details class="card" id="liveDetails" style="margin-top:14px">
+      <summary style="cursor:pointer;font-weight:700">Details &amp; settings</summary>
+      <label for="liveGain">Chirp level <output id="liveGainV"></output></label><input id="liveGain" type="range" min="0.05" max="1" step="0.05" value="0.6">
+      <label class="check"><input id="liveNarrow" type="checkbox"> Narrow ultrasonic band 18–20.5 kHz (weak speakers)</label>
+      <p class="note" id="liveInfo"></p>
+      <div class="stats" id="liveStats"></div>
+      <h2 style="margin-top:14px">Vital signs</h2><canvas id="liveVitals" height="230"></canvas>
+      <h2 style="margin-top:14px">Echo waterfall</h2><canvas id="liveFall" height="200"></canvas>
+      <h2 style="margin-top:14px">Echo trace</h2><canvas id="liveProfile" height="150"></canvas>
+      <div id="liveMap" style="margin-top:14px"></div>
+      <p class="note">Hold the phone upright at chest height, bottom speaker facing forward, volume all the way up. Dogs and cats can hear the ultrasonic chirps. The real iPhone test is the Echo app, which talks to the speaker and mic directly.</p>
+    </details>
   </section>
 
   <!-- REPLAY -->

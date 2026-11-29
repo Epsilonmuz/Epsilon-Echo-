@@ -13,11 +13,13 @@ static RoomParams g_room_params;
 
 extern "C" {
 
-EMSCRIPTEN_KEEPALIVE void echo_create(double sampleRate, double f1, double outputLevel) {
+// f0/f1: chirp band. Ultrasonic 18–22 kHz normally; 6–10 kHz "audible test band" for browsers that
+// filter ultrasound (e.g. iPhone Safari). Range resolution depends only on bandwidth (4 kHz → 4.3 cm).
+EMSCRIPTEN_KEEPALIVE void echo_create(double sampleRate, double f0, double f1, double outputLevel) {
     g_cfg = Config{};
     g_cfg.sampleRate = sampleRate;
-    g_cfg.f1 = f1;
-    if (sampleRate < 46000.0) { g_cfg.f0 = 17000.0; g_cfg.f1 = std::min(f1, sampleRate * 0.45); }
+    g_cfg.f0 = f0; g_cfg.f1 = f1;
+    if (f1 > sampleRate * 0.45) { g_cfg.f1 = sampleRate * 0.45; g_cfg.f0 = g_cfg.f1 - 4000.0; }
     g_cfg.outputLevel = float(outputLevel);
     g_engine = std::make_unique<EchoEngine>();
     g_engine->prepare(g_cfg);
