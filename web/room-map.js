@@ -1,3 +1,4 @@
+import { cueController, description } from './spoken-cues.js';
 // A range alone constrains an echo to a ring. Bearing is supplied by the operator.
 const NS = 'http://www.w3.org/2000/svg';
 const scale = 42, cx = 160, cy = 145;
@@ -15,6 +16,7 @@ export function roomMap(host, live) {
     <p class="map-key"><span>○ Echo range</span> · ${live ? 'Amber dots: manually aimed readings' : 'Amber: simulated target and back wall'} · Gray: your sketch</p>
     <p class="note">${live ? 'Keep the phone in one place. Set its aim before marking a reading. Blank areas are unknown.' : 'Draw with a finger or mouse to annotate the floor plan. Sketches do not change the simulation.'}</p>
     ${live ? '<label>Phone aim relative to starting direction <output>0°</output><input type="range" min="-180" max="180" value="0" step="5"></label><button type="button" class="btn secondary mark" disabled>Mark current reading</button>' : ''}
+    <label class="check"><input type="checkbox" class="voice"> Spoken cues</label>
     <button type="button" class="btn secondary undo" disabled>Undo last mark</button>
     <p class="note summary" role="status"></p>`;
   const svg = host.querySelector('svg'), summary = host.querySelector('.summary');
@@ -32,7 +34,22 @@ export function roomMap(host, live) {
   shape('path',{d:'M160 138 l5 12 -5 -2 -5 2 Z',fill:'#eef5fb'},svg);
   shape('text',{x:cx+8,y:cy-6,fill:'#eef5fb','font-size':9},svg,'Phone');
   const undo = host.querySelector('.undo'), mark = host.querySelector('.mark');
-  const heading = host.querySelector('input');
+  const heading = host.querySelector('input[type=range]');
+  const voice = host.querySelector('.voice');
+  const synth = window.speechSynthesis;
+  const speaker = cueController(message => {
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = 'en-US';
+    synth.speak(utterance);
+  }, () => synth.cancel());
+  voice.disabled = !synth || typeof SpeechSynthesisUtterance === 'undefined';
+  if (voice.disabled) voice.parentElement.append(' (unavailable in this browser)');
+  voice.onchange = () => speaker.enable(voice.checked);
+  function stopVoice() {
+    speaker.enable(false);
+    voice.checked = false;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopVoice(); });
   let stroke, activePointer, latest = null, updated = 0;
   function count() {
     undo.disabled = !ink.childElementCount;
@@ -66,11 +83,14 @@ export function roomMap(host, live) {
     };
   }
   return {
-    range(value) {
+    stopVoice,
+    resetVoice: speaker.reset,
+    range(value, livingRange = null) {
       latest = Number.isFinite(value) && value>0 && value<=3 ? value : null;
       updated = performance.now();
       ring.setAttribute('visibility',latest===null?'hidden':'visible');
       if (latest!==null) ring.setAttribute('r',latest*scale);
+      speaker.update(description(latest, livingRange, live ? Number(heading.value) : 0, live), updated);
       if (mark) mark.disabled = latest===null;
     },
     scene(kind, target, wall) {
