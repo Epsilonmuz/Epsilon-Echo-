@@ -43,16 +43,20 @@ and speech:
 
 The site rebuilds automatically on every push.
 
-## Install on your iPhone (no Xcode needed)
+## Install on your iPhone
 
-1. Each push builds an **unsigned `Echo.ipa`** in GitHub Actions (**Actions → iOS build → Artifacts**).
-   A `v*` tag also puts it on the Releases page.
-2. Open the `.ipa` in **SideStore** with your free Apple ID. It re-signs automatically every 7 days.
-3. The first time you open it, allow **Microphone**, **Motion** and (only if you turn on camera assist)
-   **Camera**.
+**Download page (always the newest build, built and tested on GitHub's Mac servers):**
+https://github.com/Epsilonmuz/Epsilon-Echo-/releases/tag/latest
 
-To build it yourself instead: `brew install xcodegen && xcodegen`, then open `Echo.xcodeproj` (Xcode 16
-or 26.x runs on an Intel Mac).
+**With Xcode (recommended):** download **Echo-Xcode.zip**, unzip, double-click `Echo.xcodeproj`, set
+Signing & Capabilities → Team to your Apple ID, plug in your iPhone and press **Run**. Step by step:
+[docs/OPEN-IN-XCODE.txt](docs/OPEN-IN-XCODE.txt). Xcode 16 or 26.x runs on an Intel Mac.
+
+**Without Xcode:** download **Echo.ipa** and install it with [iloader](https://iloader.app) (plug in
+the iPhone → Import IPA) or SideStore. An `.ipa` can't be installed by double-clicking it on a Mac.
+
+The first time you open Echo, allow **Microphone**, **Motion** and (only if you turn on camera assist)
+**Camera**.
 
 ## First test: "is it you or a pillow?"
 
