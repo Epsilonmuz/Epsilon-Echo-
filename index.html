@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Echo Lab — EPSILON</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%2307090c%22/%3E%3Cpath d=%22M6 20 Q11 12 16 20 T26 20%22 stroke=%22%235ad8ff%22 stroke-width=%223%22 fill=%22none%22/%3E%3C/svg%3E">
+<meta name="description" content="Test Echo, the bat-style sonar for blind and low-vision people, in your browser: virtual room, live sonar with your own speaker and mic, and replay of phone recordings.">
+<style>
+  :root { --bg:#07090c; --panel:#10141a; --line:#1f2731; --text:#e9eef4; --dim:#8b97a6; --accent:#5ad8ff; --alive:#4ee38a; --warn:#ffb547; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; }
+  header { padding:28px 20px 10px; max-width:1100px; margin:auto; }
+  .brand { display:flex; align-items:center; gap:14px; }
+  .brand svg { height:34px; }
+  h1 { font-size:34px; margin:10px 0 4px; letter-spacing:-.5px; }
+  .tag { color:var(--dim); margin:0; }
+  main { max-width:1100px; margin:auto; padding:0 20px 60px; }
+  nav { display:flex; gap:8px; flex-wrap:wrap; margin:18px 0; }
+  nav button { background:var(--panel); color:var(--text); border:1px solid var(--line); padding:10px 16px; border-radius:999px; font-size:15px; cursor:pointer; }
+  nav button[aria-selected="true"] { background:var(--accent); color:#00131b; border-color:var(--accent); font-weight:700; }
+  section.tab { display:none; } section.tab.active { display:block; }
+  .grid { display:grid; grid-template-columns: 330px 1fr; gap:16px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; }
+  .card h2 { font-size:17px; margin:0 0 10px; letter-spacing:.2px; }
+  label { display:block; font-size:14px; color:var(--dim); margin:10px 0 4px; }
+  label output { float:right; color:var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width:100%; accent-color: var(--accent); }
+  select, .btn { width:100%; padding:10px; border-radius:10px; border:1px solid var(--line); background:#0b0f14; color:var(--text); font-size:15px; }
+  .btn { background:var(--accent); color:#00131b; font-weight:700; cursor:pointer; border:none; margin-top:12px; }
+  .btn.secondary { background:#1a222c; color:var(--text); border:1px solid var(--line); }
+  .btn.stop { background:var(--bad); color:#fff; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  #simNearest, #liveNearest, #simState, #liveState { min-height:1.25em; }
+  #simDetail, #liveDetail { min-height:1.5em; }
+  .vital .l { min-height:2.6em; }
+  .big { font-size:44px; font-weight:800; letter-spacing:-1px; font-variant-numeric: tabular-nums; }
+  .state { font-size:22px; font-weight:700; } .state.alive { color:var(--alive); } .state.machine { color:var(--warn); }
+  .stats { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap:8px; margin-top:10px; }
+  .stat { background:#0b0f14; border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .stat b { display:block; font-size:18px; font-variant-numeric: tabular-nums; } .stat span { color:var(--dim); font-size:12px; }
+  canvas { width:100%; display:block; background:#0b0f14; border-radius:12px; border:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:8px; border-bottom:1px solid var(--line); }
+  td.pass { color:var(--alive); font-weight:700; } td.fail { color:var(--bad); font-weight:700; }
+  .note { color:var(--dim); font-size:14px; }
+  .warn { border-left:3px solid var(--warn); padding:8px 12px; background:#1a1408; border-radius:8px; color:#f5d9a8; font-size:14px; }
+  .check { display:flex; align-items:center; gap:8px; margin-top:10px; color:var(--text); font-size:15px; }
+  footer { color:var(--dim); font-size:13px; text-align:center; padding:30px; }
+  .sr { position:absolute; left:-9999px; }
+  .room-plan { width:100%; height:auto; max-height:430px; display:block; background:#091119; border-radius:12px; touch-action:none; cursor:crosshair; }
+  .map-key {font-size:13px;color:var(--dim)} .map-key span {color:var(--accent)} .undo,.mark {margin-top:6px} .summary:empty {display:none}
+  .units { margin-left:auto; display:flex; gap:6px; }
+  .units button { background:var(--panel); color:var(--dim); border:1px solid var(--line); padding:6px 12px; border-radius:999px; cursor:pointer; font-size:14px; }
+  .units button[aria-pressed="true"] { color:#00131b; background:var(--accent); border-color:var(--accent); font-weight:700; }
+  .vitals { display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:10px; }
+  .vital { background:#0b0f14; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .vital .v { font-size:30px; font-weight:800; font-variant-numeric: tabular-nums; }
+  .vital .l { color:var(--dim); font-size:13px; }
+  .vital.breath .v { color:var(--alive); } .vital.heart .v { color:#ff7a8a; }
+  .toggles { display:flex; flex-wrap:wrap; gap:4px 18px; }
+  details.card > summary { list-style: revert; }
+  .scopewrap { display:grid; grid-template-columns: 1.15fr 1fr; gap:16px; }
+  @media (max-width: 1000px) { .scopewrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" aria-label="EPSILON" style="display:flex;align-items:center">
+    <svg viewBox="0 0 210 40" role="img" aria-label="EPSILON wordmark"><text x="0" y="26" fill="#e9eef4" font-size="26" font-weight="800" letter-spacing="6" font-family="-apple-system, Inter, sans-serif">EPSILON</text><path d="M2 34 Q 26 26 52 34 T 102 34 T 152 34 T 202 34" stroke="#5ad8ff" stroke-width="2.2" fill="none"/></svg>
+    <div class="units" role="group" aria-label="Units"><button id="uImperial" aria-pressed="true">Feet &amp; inches</button><button id="uMetric" aria-pressed="false">Metric</button></div>
+  </div>
+  <h1>Echo Lab</h1>
+  <p class="tag">The test bench for <strong>Echo</strong>, a bat-style sonar for blind and low-vision people. The engine here is the same C++ code as the iPhone app, compiled to WebAssembly.</p>
+</header>
+<main>
+  <p class="warn">Echo is an awareness aid. It is never a replacement for a cane or guide dog. It can't detect drop-offs or stairs, and it can't sense anything behind glass.</p>
+  <nav role="tablist" aria-label="Lab sections">
+    <button role="tab" aria-selected="true" data-tab="room">Virtual room</button>
+    <button role="tab" aria-selected="false" data-tab="suite">Test suite</button>
+    <button role="tab" aria-selected="false" data-tab="live">Live sonar</button>
+    <button role="tab" aria-selected="false" data-tab="replay">Replay a recording</button>
+    <button role="tab" aria-selected="false" data-tab="about">How it works</button>
+  </nav>
+  <div id="loading" class="note">Loading engine…</div>
+
+  <!-- VIRTUAL ROOM -->
+  <section class="tab active" id="tab-room" role="tabpanel">
+    <div class="grid">
+      <div class="card">
+        <h2>Walk around</h2>
+        <label class="check"><input id="walkMode" type="checkbox" checked> Walk-around room (13 × 16 ft, a person, a couch, a table)</label>
+        <div class="row" style="margin-top:8px"><button class="btn secondary" id="wLeft" aria-label="Turn left">⟲ Left</button><button class="btn secondary" id="wFwd" aria-label="Step forward">↑ Step</button><button class="btn secondary" id="wRight" aria-label="Turn right">Right ⟳</button></div>
+        <div class="row"><button class="btn secondary" id="wBack" aria-label="Step back">↓ Back</button><button class="btn secondary" id="wTour">Auto tour</button></div>
+        <p class="note">Hold the buttons or use the arrow keys. Stop moving for ~15 s to let the alive scan listen.</p>
+        <label class="check"><input id="simVoice" type="checkbox"> 🔊 Voice guidance</label>
+        <h2 style="margin-top:18px">Build a room</h2>
+        <label for="kind">In front of the phone</label>
+        <select id="kind">
+          <option value="1" selected>Breathing person</option>
+          <option value="5">Breathing child / dog (fast, small)</option>
+          <option value="2">Still object (pillow, coat)</option>
+          <option value="3">Oscillating fan (rigid rhythm)</option>
+          <option value="4">Curtain in a draft (random sway)</option>
+          <option value="0">Nothing (empty)</option>
+        </select>
+        <label for="range">Distance <output id="rangeV"></output></label><input id="range" type="range" min="0.3" max="2.5" step="0.05" value="1.0">
+        <label for="bpm">Rate (breaths or swings / min) <output id="bpmV"></output></label><input id="bpm" type="range" min="4" max="60" step="1" value="15">
+        <label for="amp">Movement size <output id="ampV"></output></label><input id="amp" type="range" min="0" max="10" step="0.1" value="4">
+        <label for="hr">Heart rate <output id="hrV"></output></label><input id="hr" type="range" min="40" max="150" step="1" value="72">
+        <label for="hamp">Heartbeat size (chest motion) <output id="hampV"></output></label><input id="hamp" type="range" min="0" max="0.06" step="0.002" value="0.03">
+        <label for="echo">Echo strength (small/soft → big/hard) <output id="echoV"></output></label><input id="echo" type="range" min="0.002" max="0.04" step="0.001" value="0.012">
+        <label for="wall">Back wall <output id="wallV"></output></label><input id="wall" type="range" min="0" max="3" step="0.1" value="2.2">
+        <label for="noise">Room noise <output id="noiseV"></output></label><input id="noise" type="range" min="0.0001" max="0.004" step="0.0001" value="0.0005">
+        <label class="check"><input id="moving" type="checkbox"> Phone is moving (hand shake)</label>
+        <label for="speed">Simulation speed <output id="speedV"></output></label><input id="speed" type="range" min="1" max="8" step="1" value="2">
+        <div class="row"><button class="btn" id="simStart">Run</button><button class="btn secondary" id="simReset">Reset</button></div>
+        <div id="simMap" style="margin-top:16px"></div>
+      </div>
+      <div>
+        <div class="card" aria-live="polite">
+          <div class="row"><div><div class="note">Nearest obstacle</div><div class="big" id="simNearest">—</div></div>
+            <div><div class="note">Alive scan</div><div class="state" id="simState">—</div><div class="note" id="simDetail">&nbsp;</div></div></div>
+          <div class="stats" id="simStats"></div>
+        </div>
+        <div class="scopewrap" style="margin-top:16px">
+          <div class="card"><h2>Radar: turns and moves with you</h2><canvas id="simScope" height="400" aria-label="Heading-up radar around you"></canvas>
+            <p class="note" aria-live="polite">🔊 <span id="simSaid">—</span></p></div>
+          <div class="card"><h2>Vital signs Echo recovered from the echoes</h2>
+            <div class="vitals"><div class="vital breath"><div class="v" id="simBreathV">—</div><div class="l">breathing / min</div></div>
+              <div class="vital heart"><div class="v" id="simHeartV">—</div><div class="l" id="simHeartL">heartbeat-like rhythm / min</div></div></div>
+            <canvas id="simVitals" height="230" aria-label="Breathing and heartbeat waveforms"></canvas></div>
+        </div>
+        <div class="card" style="margin-top:16px"><h2>Echo waterfall: distance → time ↓ (breathing shows as a wobbling line)</h2><canvas id="simFall" height="200"></canvas></div>
+        <div class="card" style="margin-top:16px"><h2>Echo trace (strength vs distance)</h2><canvas id="simProfile" height="150"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TEST SUITE -->
+  <section class="tab" id="tab-suite" role="tabpanel">
+    <div class="card">
+      <h2>Regression suite: the same checks GitHub runs on every commit</h2>
+      <p class="note">Each scenario simulates 30 s and checks the engine's answer. "False-alarm explorer" runs 20 random curtains and 20 random fans and reports how often they're wrongly called alive.</p>
+      <div class="row"><button class="btn" id="suiteRun">Run suite</button><button class="btn secondary" id="faRun">False-alarm explorer</button></div>
+      <div id="suiteOut" style="margin-top:14px"></div>
+    </div>
+  </section>
+
+  <!-- LIVE (phone-first) -->
+  <section class="tab" id="tab-live" role="tabpanel">
+    <div class="card">
+      <button class="btn" id="liveStart" style="min-height:64px;font-size:20px;margin-top:0">Start live sonar</button>
+      <div class="row" style="margin-top:14px" aria-live="polite">
+        <div><div class="note">Nearest</div><div class="big" id="liveNearest">—</div></div>
+        <div><div class="note">Alive scan</div><div class="state" id="liveState">—</div><div class="note" id="liveDetail">&nbsp;</div></div>
+      </div>
+      <div id="liveSignal" class="warn" style="display:none;margin-top:10px"></div>
+      <div class="toggles">
+        <label class="check"><input id="liveVoice" type="checkbox" checked> 🔊 Voice guidance</label>
+        <label class="check"><input id="liveAlive" type="checkbox" checked> Alive scan</label>
+        <label class="check"><input id="liveAudible" type="checkbox"> Audible test band (6–10 kHz, for iPhone Safari)</label>
+      </div>
+      <p class="note" id="liveSensors"></p>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <canvas id="liveScope" height="420" aria-label="Heading-up radar around you"></canvas>
+      <p class="note" aria-live="polite">🔊 <span id="liveSaid">—</span></p>
+      <div class="vitals" style="margin-top:6px"><div class="vital breath"><div class="v" id="liveBreathV">—</div><div class="l">breathing / min</div></div>
+        <div class="vital heart"><div class="v" id="liveHeartV">—</div><div class="l" id="liveHeartL">heartbeat-like rhythm / min</div></div></div>
+    </div>
+    <details class="card" id="liveDetails" style="margin-top:14px">
+      <summary style="cursor:pointer;font-weight:700">Details &amp; settings</summary>
+      <label for="liveGain">Chirp level <output id="liveGainV"></output></label><input id="liveGain" type="range" min="0.05" max="1" step="0.05" value="0.6">
+      <label class="check"><input id="liveNarrow" type="checkbox"> Narrow ultrasonic band 18–20.5 kHz (weak speakers)</label>
+      <p class="note" id="liveInfo"></p>
+      <div class="stats" id="liveStats"></div>
+      <h2 style="margin-top:14px">Vital signs</h2><canvas id="liveVitals" height="230"></canvas>
+      <h2 style="margin-top:14px">Echo waterfall</h2><canvas id="liveFall" height="200"></canvas>
+      <h2 style="margin-top:14px">Echo trace</h2><canvas id="liveProfile" height="150"></canvas>
+      <div id="liveMap" style="margin-top:14px"></div>
+      <p class="note">Hold the phone upright at chest height, bottom speaker facing forward, volume all the way up. Dogs and cats can hear the ultrasonic chirps. The real iPhone test is the Echo app, which talks to the speaker and mic directly.</p>
+    </details>
+  </section>
+
+  <!-- REPLAY -->
+  <section class="tab" id="tab-replay" role="tabpanel">
+    <div class="card">
+      <h2>Replay a phone recording</h2>
+      <p class="note">In the Echo app, turn on <em>Settings → Record sessions</em>. Then open <em>Files › On My iPhone › Echo › Sessions</em> and pick the <code>mic.wav</code> here. The recording runs through the same engine.</p>
+      <input type="file" id="replayFile" accept=".wav,audio/wav">
+      <label class="check"><input id="replayStill" type="checkbox" checked> Phone was held still</label>
+      <label class="check"><input id="replayNarrow" type="checkbox"> Recorded with narrow band</label>
+      <div id="replayInfo" class="note" style="margin-top:10px"></div>
+      <canvas id="replayChart" height="220" style="margin-top:12px"></canvas>
+      <div id="replayTable" style="margin-top:12px; max-height:360px; overflow:auto"></div>
+    </div>
+  </section>
+
+  <!-- ABOUT -->
+  <section class="tab" id="tab-about" role="tabpanel">
+    <div class="card">
+      <h2>How Echo sees with sound</h2>
+      <ol>
+        <li><b>Chirp.</b> The speaker plays a sweep from 18 to 22 kHz, 23 times a second. Most adults can't hear it.</li>
+        <li><b>Listen.</b> The mic hears the chirp coming straight from the speaker, then its echoes. An echo that comes back later is farther away. Each 4.3 cm of distance shows up as a separate frequency after "dechirping".</li>
+        <li><b>Obstacles.</b> The first strong peak in the echo trace is the nearest thing. The phone turns it into pitch, pulse rate and vibration.</li>
+        <li><b>Alive?</b> At 20 kHz, 1 mm of movement shifts the echo's phase by about 0.7 radians. Echo tracks that phase for 12–20 s at each distance. Breathing shows up as a rhythm at 6–45 per minute that is <em>irregular</em> and <em>concentrated</em>. Fans are too regular. Curtains are too random. Still objects don't move at all.</li>
+        <li><b>Heartbeat (research).</b> A heartbeat moves the chest only 0.01–0.04 mm, about 100× less than a breath. Each beat is a sharp knock, so its energy shows up at 2×, 3× and 4× the heart rate, above breathing's range. Echo adds those harmonics together across nearby distances and across several seconds. It reports a rate only when successive estimates agree. In simulation, 96% of reports land within ±5/min. On real phones this is still unproven, and it is never a medical reading.</li>
+        <li><b>Never "nobody".</b> Echo only says "no breathing rhythm found". It never says the way is clear.</li>
+      </ol>
+      <p class="note">Based on smartphone sonar research from the University of Washington: ApneaApp (2015), BreathJunior (2019), and a 2021 smart-speaker heart-rhythm study. The full plan is in the repo at <code>docs/BUILD_PLAN.md</code>.</p>
+    </div>
+  </section>
+</main>
+<footer>EPSILON · Echo Lab · Infinitely curious. · build <span id="build">2cfb912</span></footer>
+<script type="module" src="lab.js?v=2cfb912"></script>
+</body>
+</html>
