@@ -38,10 +38,21 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Echo.app Payload/
           zip -qry Echo.ipa Payload
           ls -la Echo.ipa
+      - name: Package Xcode project (double-click Echo.xcodeproj, press Run)
+        run: |
+          set -e
+          mkdir -p xc/Echo
+          cp -R Echo.xcodeproj EchoApp EchoCore project.yml README.md docs xc/Echo/
+          rm -rf xc/Echo/EchoCore/build
+          cp docs/OPEN-IN-XCODE.txt xc/Echo/OPEN-ME.txt
+          (cd xc && zip -qry ../Echo-Xcode.zip Echo)
+          ls -la Echo-Xcode.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Echo-ipa
-          path: Echo.ipa
+          path: |
+            Echo.ipa
+            Echo-Xcode.zip
       - name: Publish rolling "latest" download
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -50,11 +61,19 @@ jobs:
           name: Echo — latest build
           prerelease: true
           body: |
-            Unsigned build of `${{ github.sha }}` for SideStore. Download **Echo.ipa** below and open it in SideStore.
-            Built on GitHub's Mac servers (Xcode on macos-15). Always replaced by the newest build.
-          files: Echo.ipa
+            Build of `${{ github.sha }}`, built and tested on GitHub's Mac servers (Xcode on macos-15).
+            Always replaced by the newest build.
+
+            - **Echo-Xcode.zip** — unzip, double-click `Echo.xcodeproj`, pick your Apple ID under
+              Signing & Capabilities → Team, plug in your iPhone and press Run. (See OPEN-ME.txt.)
+            - **Echo.ipa** — unsigned; install with iloader (Import IPA) or SideStore.
+          files: |
+            Echo-Xcode.zip
+            Echo.ipa
       - name: Release (on tags)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: Echo.ipa
+          files: |
+            Echo-Xcode.zip
+            Echo.ipa

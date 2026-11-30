@@ -1,0 +1,15 @@
+EPSILON ECHO - run it on your iPhone with Xcode (no Terminal, no SideStore)
+
+1. Double-click Echo.xcodeproj. All the code is already in.
+2. Click "Echo" at the top of the left sidebar > Signing & Capabilities > Team >
+   pick your Apple ID (or "Add an Account..." the first time).
+3. Plug your iPhone into the Mac. On the iPhone, turn on
+   Settings > Privacy & Security > Developer Mode and restart when it asks.
+4. Pick your iPhone at the top of the Xcode window and press Run (the play button).
+5. First time only, on the iPhone: Settings > General > VPN & Device Management >
+   your Apple ID > Trust.
+6. Open Echo, allow Microphone and Motion, hold the phone at chest height with the
+   bottom speaker uncovered, and tap Start Echo.
+
+With a free Apple ID the app runs for 7 days; then just press Run again.
+Echo is an awareness aid, not a mobility device. Always use a cane or guide dog.
